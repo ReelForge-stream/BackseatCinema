@@ -1,0 +1,300 @@
+"""Car Trip sync: makes the player's media folder match the kids' picks in ReelForge.
+
+Run by a systemd timer. Each run:
+  1. checks it's on home Wi-Fi (if configured) and that ReelForge answers,
+  2. fetches the Car Trip manifest (every ready 720p HEVC copy, with size and SHA-256),
+  3. deletes shows nobody has picked any more,
+  4. downloads new ones, resuming partial downloads and checking each file's SHA-256,
+  5. writes library.json for the show picker, and
+  6. tells ReelForge what's on the player so FamilyHub can show "in the car".
+
+Standard library only, so nothing extra needs installing on the Pi.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import http.client
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import __version__
+from .config import Config, load
+
+log = logging.getLogger("backseat.sync")
+
+CHUNK = 1024 * 1024
+
+
+@dataclass
+class Result:
+    downloaded: list[str] = field(default_factory=list)
+    deleted: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+    skipped_for_space: list[str] = field(default_factory=list)
+    pending_on_server: int = 0
+
+
+class Server:
+    """The bits of the ReelForge Car Trip API the player uses."""
+
+    def __init__(self, cfg: Config):
+        self.base = cfg.server_url
+        self.timeout = cfg.timeout_seconds
+        self.headers = {
+            "Authorization": f'MediaBrowser Client="Backseat Cinema", Device="{cfg.player_name}", '
+                             f'DeviceId="backseat-{cfg.player_name}", Version="{__version__}", Token="{cfg.api_key}"',
+            "Accept": "application/json",
+        }
+
+    def url(self, path: str) -> str:
+        return urllib.parse.urljoin(self.base + "/", path.lstrip("/"))
+
+    def open(self, path: str, method: str = "GET", body: dict | None = None, headers: dict | None = None):
+        data = json.dumps(body).encode() if body is not None else None
+        h = dict(self.headers)
+        if data is not None:
+            h["Content-Type"] = "application/json"
+        h.update(headers or {})
+        req = urllib.request.Request(self.url(path), data=data, method=method, headers=h)
+        return urllib.request.urlopen(req, timeout=self.timeout)
+
+    def manifest(self) -> dict:
+        with self.open("/ReelForge/Car/Manifest") as r:
+            return json.load(r)
+
+    def report(self, name: str, have: list[str], free: int, total: int) -> None:
+        body = {"name": name, "haveItemIds": have, "freeBytes": free, "totalBytes": total, "version": __version__}
+        with self.open("/ReelForge/Car/Devices", method="POST", body=body):
+            pass
+
+
+def current_ssid() -> str | None:
+    """The Wi-Fi network the Pi is on, or None (wired, offline, or no tool to ask)."""
+    for cmd in (["iwgetid", "-r"], ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi"]):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if cmd[0] == "nmcli":
+            for line in out.splitlines():
+                if line.startswith("yes:"):
+                    return line[4:] or None
+            continue
+        if out.strip():
+            return out.strip()
+    return None
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(CHUNK), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def write_json(path: Path, data) -> None:
+    """Write via a temp file in the same folder, so the picker never reads half a file."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+class Library:
+    """The player's media folder: <id>.mp4 files, posters/<id>.jpg, and library.json describing them."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.posters = root / "posters"
+        self.index = root / "library.json"
+        root.mkdir(parents=True, exist_ok=True)
+        self.posters.mkdir(exist_ok=True)
+
+    def video(self, item_id: str) -> Path:
+        return self.root / f"{item_id}.mp4"
+
+    def part(self, item_id: str) -> Path:
+        return self.root / f"{item_id}.mp4.part"
+
+    def poster(self, item_id: str) -> Path:
+        return self.posters / f"{item_id}.jpg"
+
+    def entries(self) -> dict[str, dict]:
+        try:
+            data = json.loads(self.index.read_text(encoding="utf-8"))
+            return {e["itemId"]: e for e in data.get("items", [])}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
+    def save(self, entries: dict[str, dict]) -> None:
+        items = sorted(entries.values(), key=lambda e: (e.get("seriesName") or e.get("title") or "", e.get("season") or 0, e.get("episode") or 0))
+        write_json(self.index, {"items": items})
+
+    def present(self, item_id: str, entry: dict | None) -> bool:
+        """The file is there and matches what the library list says about it (size check; SHA-256 was checked on download)."""
+        p = self.video(item_id)
+        return entry is not None and p.exists() and p.stat().st_size == entry.get("sizeBytes")
+
+    def free_bytes(self) -> int:
+        return shutil.disk_usage(self.root).free
+
+    def total_bytes(self) -> int:
+        return shutil.disk_usage(self.root).total
+
+
+def norm_id(value: str) -> str:
+    """ReelForge sends GUIDs with or without dashes; files use the 32-character form."""
+    return value.replace("-", "").lower()
+
+
+def download(server: Server, lib: Library, item: dict) -> None:
+    """Downloads one copy, resuming a partial download, and checks it before it goes live."""
+    item_id = norm_id(item["itemId"])
+    part = lib.part(item_id)
+    expected = int(item["sizeBytes"])
+    have = part.stat().st_size if part.exists() else 0
+    if have > expected:
+        part.unlink()
+        have = 0
+
+    if have < expected:
+        headers = {"Range": f"bytes={have}-"} if have else {}
+        with server.open(item["fileUrl"], headers=headers) as r:
+            if have and r.status != 206:
+                have = 0  # server ignored the range: start over
+            with open(part, "ab" if have else "wb") as f:
+                while block := r.read(CHUNK):
+                    f.write(block)
+                f.flush()
+                os.fsync(f.fileno())
+
+    got = part.stat().st_size if part.exists() else 0
+    if got != expected:
+        # Connection dropped mid-file: keep the part so the next run resumes from here.
+        raise ConnectionError(f"download of {item['title']} stopped at {got} of {expected} bytes")
+
+    actual = sha256(part)
+    if actual != item["sha256"].lower():
+        part.unlink(missing_ok=True)
+        raise ValueError(f"checksum mismatch for {item['title']}")
+    os.replace(part, lib.video(item_id))
+
+    try:
+        with server.open(item["posterUrl"]) as r, open(lib.poster(item_id), "wb") as f:
+            shutil.copyfileobj(r, f)
+    except (urllib.error.URLError, OSError) as e:  # a missing poster doesn't stop the show
+        log.info("no poster for %s: %s", item["title"], e)
+
+
+def entry_for(item: dict) -> dict:
+    keep = ("itemId", "title", "kind", "seriesId", "seriesName", "season", "episode", "durationSeconds", "sizeBytes", "sha256", "kids")
+    e = {k: item.get(k) for k in keep}
+    e["itemId"] = norm_id(item["itemId"])
+    return e
+
+
+def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, check_ssid: bool = True) -> Result:
+    result = Result()
+    if check_ssid and cfg.home_ssids:
+        net = ssid if ssid is not None else current_ssid()
+        if net not in cfg.home_ssids:
+            log.info("not on home Wi-Fi (%s); skipping", net or "no Wi-Fi")
+            return result
+
+    server = server or Server(cfg)
+    lib = Library(cfg.media_dir)
+    manifest = server.manifest()
+    wanted = {norm_id(i["itemId"]): i for i in manifest.get("items", [])}
+    result.pending_on_server = int(manifest.get("pending", 0))
+    entries = lib.entries()
+
+    # 1. Shows nobody picks any more go first, to make room.
+    for item_id in list(entries):
+        if item_id not in wanted:
+            lib.video(item_id).unlink(missing_ok=True)
+            lib.poster(item_id).unlink(missing_ok=True)
+            result.deleted.append(entries.pop(item_id).get("title") or item_id)
+    for stray in lib.root.glob("*.mp4*"):
+        stem = stray.name.split(".")[0]
+        if stem not in wanted:
+            stray.unlink(missing_ok=True)
+    lib.save(entries)
+
+    # 2. New or changed shows, smallest first so more of them are ready if the car leaves mid-sync.
+    reserve = int(cfg.min_free_gb * 1024**3)
+    todo = [i for k, i in wanted.items() if not (lib.present(k, entries.get(k)) and entries[k].get("sha256") == i["sha256"].lower())]
+    for item in sorted(todo, key=lambda i: int(i["sizeBytes"])):
+        item_id = norm_id(item["itemId"])
+        part = lib.part(item_id)
+        need = int(item["sizeBytes"]) - (part.stat().st_size if part.exists() else 0)
+        if lib.free_bytes() - need < reserve:
+            result.skipped_for_space.append(item["title"])
+            continue
+        try:
+            log.info("downloading %s (%.1f GB)", item["title"], int(item["sizeBytes"]) / 1e9)
+            download(server, lib, item)
+            entries[item_id] = entry_for(item)
+            lib.save(entries)
+            result.downloaded.append(item["title"])
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            log.warning("couldn't download %s: %s", item["title"], e)
+            result.failed.append(item["title"])
+
+    # Refresh details (titles, kids) of shows that were already here.
+    for item_id, item in wanted.items():
+        if item_id in entries:
+            entries[item_id] = entry_for(item)
+    lib.save(entries)
+
+    have = [k for k in entries if lib.present(k, entries[k])]
+    try:
+        server.report(cfg.player_name, have, lib.free_bytes(), lib.total_bytes())
+    except (urllib.error.URLError, OSError) as e:
+        log.warning("couldn't report to ReelForge: %s", e)
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="backseat-sync", description="Download the kids' Car Trip picks from ReelForge.")
+    p.add_argument("--config", type=Path, default=None, help="settings file (default /etc/backseat/backseat.toml)")
+    p.add_argument("--any-network", action="store_true", help="sync even when not on home Wi-Fi")
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
+
+    cfg = load(args.config) if args.config else load()
+    lock_path = cfg.media_dir / ".sync.lock"
+    cfg.media_dir.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log.info("another sync is running")
+            return 0
+        try:
+            r = sync(cfg, check_ssid=not args.any_network)
+        except (urllib.error.URLError, OSError) as e:
+            log.info("ReelForge not reachable (%s); will try again later", e)
+            return 0
+    log.info("done: %d downloaded, %d removed, %d failed, %d waiting for space, %d still converting on the server",
+             len(r.downloaded), len(r.deleted), len(r.failed), len(r.skipped_for_space), r.pending_on_server)
+    return 1 if r.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
