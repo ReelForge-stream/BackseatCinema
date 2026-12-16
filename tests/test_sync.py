@@ -33,14 +33,15 @@ class FakeReelForge:
             def do_GET(self):
                 fake.token_seen = self.headers.get("Authorization")
                 if self.path == "/ReelForge/Car/Manifest":
+                    # PascalCase, dashed GUIDs and an upper-case SHA-256: what ReelForge (inside Jellyfin) really sends.
                     items = []
                     for i, data in fake.files.items():
-                        guid = str(uuid.UUID(i))  # dashed, like .NET sends
-                        items.append({**fake.meta[i], "itemId": guid, "sizeBytes": len(data),
-                                      "sha256": hashlib.sha256(data).hexdigest(),
-                                      "fileUrl": f"/ReelForge/Car/Files/{i}",
-                                      "posterUrl": f"/Items/{i}/Images/Primary?maxHeight=480"})
-                    return self.send(200, json.dumps({"generatedUtc": "now", "items": items, "pending": 2}).encode())
+                        meta = {k[:1].upper() + k[1:]: v for k, v in fake.meta[i].items()}
+                        items.append({**meta, "ItemId": str(uuid.UUID(i)), "SizeBytes": len(data),
+                                      "Sha256": hashlib.sha256(data).hexdigest().upper(),
+                                      "FileUrl": f"/ReelForge/Car/Files/{i}",
+                                      "PosterUrl": f"/Items/{i}/Images/Primary?maxHeight=480"})
+                    return self.send(200, json.dumps({"GeneratedUtc": "now", "Items": items, "Pending": 2}).encode())
                 if self.path.startswith("/ReelForge/Car/Files/"):
                     i = self.path.rsplit("/", 1)[1]
                     data = fake.files[i]
@@ -122,8 +123,8 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(r.pending_on_server, 2)
 
         report = self.fake.reports[-1]
-        self.assertEqual(report["name"], "backseat")
-        self.assertEqual(sorted(report["haveItemIds"]), sorted([a, b]))
+        self.assertEqual(report["Name"], "backseat")
+        self.assertEqual(sorted(report["HaveItemIds"]), sorted([a, b]))
         self.assertIn('Token="secret"', self.fake.token_seen)
 
     def test_second_run_downloads_nothing(self):
@@ -145,7 +146,7 @@ class SyncTests(unittest.TestCase):
         self.assertFalse(lib.video(a).exists())
         self.assertFalse(lib.poster(a).exists())
         self.assertTrue(lib.video(b).exists())
-        self.assertEqual(self.fake.reports[-1]["haveItemIds"], [b])
+        self.assertEqual(self.fake.reports[-1]["HaveItemIds"], [b])
 
     def test_bad_checksum_is_thrown_away(self):
         a = self.fake.add("Moon Camp")
