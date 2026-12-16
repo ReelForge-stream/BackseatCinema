@@ -47,6 +47,16 @@ class Result:
     pending_on_server: int = 0
 
 
+def camel(o):
+    """ReelForge runs inside Jellyfin, which sends PascalCase JSON ("Items", "ItemId"). Turn keys to camelCase
+    ("items", "itemId") all the way down, so the rest of this file reads one way whichever casing comes."""
+    if isinstance(o, dict):
+        return {(k[:1].lower() + k[1:] if isinstance(k, str) else k): camel(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [camel(v) for v in o]
+    return o
+
+
 class Server:
     """The bits of the ReelForge Car Trip API the player uses."""
 
@@ -73,10 +83,11 @@ class Server:
 
     def manifest(self) -> dict:
         with self.open("/ReelForge/Car/Manifest") as r:
-            return json.load(r)
+            return camel(json.load(r))
 
     def report(self, name: str, have: list[str], free: int, total: int) -> None:
-        body = {"name": name, "haveItemIds": have, "freeBytes": free, "totalBytes": total, "version": __version__}
+        # Field names exactly as ReelForge's CarDeviceReport has them.
+        body = {"Name": name, "HaveItemIds": have, "FreeBytes": free, "TotalBytes": total, "Version": __version__}
         with self.open("/ReelForge/Car/Devices", method="POST", body=body):
             pass
 
@@ -206,6 +217,7 @@ def entry_for(item: dict) -> dict:
     keep = ("itemId", "title", "kind", "seriesId", "seriesName", "season", "episode", "durationSeconds", "sizeBytes", "sha256", "kids")
     e = {k: item.get(k) for k in keep}
     e["itemId"] = norm_id(item["itemId"])
+    e["sha256"] = str(item["sha256"]).lower()
     return e
 
 
