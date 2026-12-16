@@ -1,0 +1,19 @@
+[Unit]
+Description=Backseat Cinema: download Car Trip picks from ReelForge
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=backseat
+Group=backseat
+WorkingDirectory=/opt/backseat
+ExecStart=/usr/bin/python3 -m backseat --config /etc/backseat/backseat.toml
+# Stay out of the way of playback.
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/backseat
+ProtectHome=yes
+PrivateTmp=yes

@@ -1,0 +1,19 @@
+# Backseat Cinema settings. install.sh copies this to /etc/backseat/backseat.toml.
+
+[reelforge]
+# Your ReelForge server, as the Pi can reach it (home network address or NetBird name). Port 8096.
+url = "http://reelforge.example:8096"
+# A ReelForge API key (Server settings → API Keys → "Backseat Cinema"). install.sh writes it to this file.
+api_key_file = "/etc/backseat/reelforge.key"
+
+[player]
+# Shown in FamilyHub next to each pick ("in the car").
+name = "backseat"
+# The writable media partition: shows, posters and library.json.
+media_dir = "/srv/backseat/media"
+
+[sync]
+# Only download while on these Wi-Fi networks (the driveway). Leave empty to sync whenever ReelForge answers.
+home_ssids = []
+# Always leave this much free space on the drive.
+min_free_gb = 5
