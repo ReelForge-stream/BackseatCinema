@@ -1,9 +1,11 @@
 [Unit]
-Description=Check for new Car Trip picks every 10 minutes
+Description=Check for new Car Trip picks every 2 minutes
 
 [Timer]
-OnBootSec=2min
-OnUnitInactiveSec=10min
+# Checking is cheap (one small request, and nothing at all away from home Wi-Fi),
+# so new picks start downloading within a couple of minutes of being ready.
+OnBootSec=1min
+OnUnitInactiveSec=2min
 
 [Install]
 WantedBy=timers.target

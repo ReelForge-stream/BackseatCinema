@@ -127,6 +127,14 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(sorted(report["HaveItemIds"]), sorted([a, b]))
         self.assertIn('Token="secret"', self.fake.token_seen)
 
+    def test_downloads_in_the_order_kids_picked_not_by_size(self):
+        # ReelForge lists ready shows in pick order; a big movie picked first still comes first.
+        self.fake.add("Moon Camp (picked first)", size=600_000)
+        self.fake.add("Rocket Pups S01E01", size=100_000)
+        self.fake.add("Rocket Pups S01E02", size=100_000)
+        r = self.run_sync()
+        self.assertEqual(r.downloaded, ["Moon Camp (picked first)", "Rocket Pups S01E01", "Rocket Pups S01E02"])
+
     def test_second_run_downloads_nothing(self):
         self.fake.add("Moon Camp")
         self.run_sync()

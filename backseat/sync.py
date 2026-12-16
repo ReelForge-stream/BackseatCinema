@@ -248,10 +248,11 @@ def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, che
             stray.unlink(missing_ok=True)
     lib.save(entries)
 
-    # 2. New or changed shows, smallest first so more of them are ready if the car leaves mid-sync.
+    # 2. New or changed shows, in the manifest's order: ReelForge lists them in the order the kids picked them
+    #    (a season's episodes in order), so the first picks are in the car first if it leaves mid-sync.
     reserve = int(cfg.min_free_gb * 1024**3)
     todo = [i for k, i in wanted.items() if not (lib.present(k, entries.get(k)) and entries[k].get("sha256") == i["sha256"].lower())]
-    for item in sorted(todo, key=lambda i: int(i["sizeBytes"])):
+    for item in todo:
         item_id = norm_id(item["itemId"])
         part = lib.part(item_id)
         need = int(item["sizeBytes"]) - (part.stat().st_size if part.exists() else 0)

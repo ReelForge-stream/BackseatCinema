@@ -25,12 +25,12 @@ FamilyHub buddy screens ──picks──▶ ReelForge (Car Trip) ──720p HEV
 
 ## How the sync works
 
-Every 10 minutes (and 2 minutes after boot) `backseat-sync`:
+Every 2 minutes (and 1 minute after boot) `backseat-sync`:
 
 1. checks the Pi is on your home Wi-Fi (`home_ssids`), so it doesn't burn a phone hotspot;
 2. asks ReelForge for the Car Trip manifest: every ready copy with its size and SHA-256;
 3. deletes shows no kid has picked any more, which frees space first;
-4. downloads new shows, smallest first, resuming any download the car drove away from, and checks every file's SHA-256 before it goes live;
+4. downloads new shows in the order the kids picked them (a season's episodes in order), resuming any download the car drove away from, and checks every file's SHA-256 before it goes live;
 5. writes `library.json` (what the show picker will read) and posters;
 6. tells ReelForge what's on the player, so FamilyHub can show "in the car" next to each pick.
 

@@ -74,7 +74,7 @@ systemctl enable --now backseat-sync.timer
 
 say "Done"
 cat <<EOF
-The Pi now checks ReelForge every 10 minutes for the kids' Car Trip picks.
+The Pi now checks ReelForge every 2 minutes for the kids' Car Trip picks.
   Sync now:        sudo systemctl start backseat-sync
   Watch the log:   journalctl -u backseat-sync -f
   Shows go to:     $MEDIA_ROOT/media
