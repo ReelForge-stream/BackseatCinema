@@ -15,6 +15,7 @@ let lib = null;
 let view = { name: 'home', tab: 'all', show: null, kid: null };
 let wasPlaying = false;
 let seenTurn = null; // the last "turn passes" the screen has shown
+let offeredResume = false; // "Keep watching?" once, when the screen comes on
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -40,6 +41,86 @@ async function load() {
     toast(e.message);
   }
   render();
+  if (lib && !offeredResume) {
+    offeredResume = true;
+    if (lib.resume && !(lib.playing && lib.playing.playing)) showResume(lib.resume);
+  }
+}
+
+// ---------- after a stop: keep watching? ----------
+function showResume(r) {
+  const el = document.createElement('div');
+  el.className = 'sheet resume';
+  el.setAttribute('role', 'dialog');
+  el.innerHTML = `
+    <div class="kicker">WELCOME BACK</div>
+    <h2>Keep watching ${esc(r.title)}?</h2>
+    <p>${esc(r.label)}</p>
+    <button class="big" data-go="1">${PLAY} Keep watching</button>
+    <button class="big2" data-no="1">Pick something else</button>`;
+  document.body.append(el);
+  el.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    el.remove();
+    if (b.dataset.go) {
+      try {
+        await api('/api/play', { id: r.id, kid: r.kid || null });
+        wasPlaying = true;
+      } catch (e) {
+        toast(e.message);
+      }
+    }
+  });
+}
+
+// ---------- shows still coming down ----------
+const findItem = (id) => lib.movies.find((m) => m.id === id) || lib.shows.flatMap((s) => s.episodes.map((e) => ({ ...e, show: s.name }))).find((e) => e.id === id);
+function comingLabel(x) {
+  if (x.here) return '';
+  if (x.canPlay) return x.pct > 0 ? `Coming · ${Math.round(x.pct * 100)}%` : 'Watch now';
+  return 'Ready at home';
+}
+function comingSheet(id) {
+  const x = findItem(id);
+  if (!x) return;
+  const name = x.show || x.title;
+  const el = document.createElement('div');
+  el.className = 'sheet coming';
+  el.setAttribute('role', 'dialog');
+  const text = x.canPlay
+    ? x.pct > 0
+      ? `It’s ${Math.round(x.pct * 100)}% here. Start now and the rest keeps coming while you watch.`
+      : 'It plays while it comes down.'
+    : x.why === 'data'
+      ? 'There isn’t enough phone data left today, so it comes when you’re home.'
+      : 'It comes next time the car is home.';
+  el.innerHTML = `<div class="card">
+      <div class="art">${art(x.poster)}</div>
+      <div class="txt"><h2>${esc(name)} is ${x.canPlay ? 'almost here!' : 'still at home'}</h2><p>${text}</p>
+        <div class="row">${x.canPlay ? `<button class="big" data-watch="1">${PLAY} Watch now</button><button class="big2" data-x="1">Pick something else</button>` : '<button class="big" data-x="1">OK</button>'}</div></div>
+    </div>`;
+  document.body.append(el);
+  el.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button');
+    if (!b && ev.target !== el) return;
+    el.remove();
+    if (b && b.dataset.watch) {
+      try {
+        await api('/api/play', { id, kid: view.kid && view.kid !== 'all' ? view.kid : null });
+        wasPlaying = true;
+      } catch (e) {
+        toast(e.message);
+      }
+    }
+  });
+}
+function netChip() {
+  const chip = $('#net');
+  const n = lib && lib.net;
+  const on = n && n.where === 'away' && n.reachable && view.name !== 'who';
+  chip.hidden = !on;
+  if (on) chip.innerHTML = `${WF_ICON.phone} On phone data${n.coming ? ` · ${n.coming} coming` : ''}`;
 }
 
 // ---------- kids ----------
@@ -181,9 +262,12 @@ function tiles() {
         const n = s.episodes.findIndex((e) => e.id === s.next);
         const e = s.episodes[n];
         const label = e && e.episode != null ? `Ep ${e.episode}` : `${s.episodes.length} episodes`;
-        return `<button class="tile" data-show="${esc(s.id)}"><div class="art">${art(s.poster, '📺')}${dots(s)}${s.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(s.progress)}</div><div class="name">${esc(s.name)}</div><div class="meta">${esc(label)} · ${s.episodes.length} episodes</div></button>`;
+        return `<button class="tile ${s.episodes.every((x) => !x.here && !x.canPlay) ? 'dim' : ''}" data-show="${esc(s.id)}"><div class="art">${art(s.poster, '📺')}${dots(s)}${s.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(s.progress)}</div><div class="name">${esc(s.name)}</div><div class="meta">${esc(label)} · ${s.episodes.length} episodes</div></button>`;
       }
       const m = t.m;
+      if (!m.here) {
+        return `<button class="tile ${m.canPlay ? '' : 'dim'}" data-coming="${esc(m.id)}"><div class="art">${art(m.poster)}${dots(m)}<span class="badge ${m.canPlay ? '' : 'off'}">${comingLabel(m)}</span>${m.pct > 0 ? bar(m.pct) : ''}</div><div class="name">${esc(m.title)}</div><div class="meta">Movie · ${mins(m.minutes)}</div></button>`;
+      }
       return `<button class="tile" data-play="${esc(m.id)}"><div class="art">${art(m.poster)}${dots(m)}${m.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(m.progress)}</div><div class="name">${esc(m.title)}</div><div class="meta">Movie · ${mins(m.minutes)}${m.watched ? ' · ✓' : ''}</div></button>`;
     })
     .join('');
@@ -198,6 +282,7 @@ function render() {
   if (!kidsOn()) view.kid = null;
   else if (!view.kid || (view.kid !== 'all' && !kidById(view.kid))) view = { ...view, name: 'who', kid: null };
   header();
+  netChip();
   if (view.name === 'who') return renderWho();
   if (view.name === 'show') return renderShow();
 
@@ -233,14 +318,14 @@ function renderShow() {
       <div class="side">
         <button class="back" data-home="1">${BACK} ${view.kid && view.kid !== 'all' ? 'My shows' : 'All shows'}</button>
         <h2>${esc(s.name)}</h2>
-        <button class="big" data-play="${esc(next.id)}">${PLAY} ${s.progress > 0 ? 'Keep watching' : 'Play'} · ${esc(nextLabel)}</button>
+        <button class="big" ${next.here ? `data-play="${esc(next.id)}"` : `data-coming="${esc(next.id)}"`}>${PLAY} ${s.progress > 0 ? 'Keep watching' : 'Play'} · ${esc(nextLabel)}</button>
         <div class="eps">
           ${s.episodes
             .map(
-              (e) => `<button class="ep ${e.id === next.id ? 'next' : ''}" data-play="${esc(e.id)}">
+              (e) => `<button class="ep ${e.id === next.id ? 'next' : ''} ${!e.here && !e.canPlay ? 'dim' : ''}" ${e.here ? `data-play="${esc(e.id)}"` : `data-coming="${esc(e.id)}"`}>
                 <span class="num">${e.episode ?? '•'}</span>
                 <span class="t">${esc(e.title)}</span>
-                <span class="m">${mins(e.minutes)}</span>
+                <span class="m">${e.here ? mins(e.minutes) : esc(comingLabel(e))}</span>
                 <span class="tick">${e.watched ? '✓' : ''}</span>
               </button>`,
             )
@@ -270,6 +355,8 @@ main.addEventListener('click', async (ev) => {
   } else if (b.dataset.home) {
     view = { ...view, name: 'home', show: null };
     render();
+  } else if (b.dataset.coming) {
+    comingSheet(b.dataset.coming);
   } else if (b.dataset.play) {
     try {
       await api('/api/play', { id: b.dataset.play, kid: view.kid && view.kid !== 'all' ? view.kid : null });
@@ -311,6 +398,13 @@ function ago(t) {
   if (s < 5400) return `${Math.round(s / 60)} minutes ago`;
   if (s < 129600) return `${Math.round(s / 3600)} hours ago`;
   return `${Math.round(s / 86400)} days ago`;
+}
+
+function netText(a) {
+  const n = a.net || {};
+  if (n.where === 'home') return `On home Wi-Fi${n.ssid ? ` (${esc(n.ssid)})` : ''}${n.reachable ? '' : ', but ReelForge isn’t answering'}.`;
+  if (n.where === 'away') return `On ${esc(n.ssid)}, a phone hotspot${n.reachable ? '' : ' (no internet right now)'}.`;
+  return 'No Wi-Fi. Shows on the player still play.';
 }
 
 function hpSummary(au) {
@@ -368,6 +462,18 @@ async function openAdmin() {
           <div class="row"><button class="btn" data-sync="1" ${a.syncing ? 'disabled' : ''}>${a.syncing ? 'Syncing…' : 'Sync now'}</button><button class="btn2" data-turns="1" aria-pressed="${s.turns}">Take turns: ${s.turns ? 'On' : 'Off'}</button></div>
         </div>
         <div class="box">
+          <h3>📶 Wi-Fi</h3>
+          <div>${netText(a)}</div>
+          <div class="muted">${a.settings.phoneData === 'never' ? 'Phone data: never used.' : `Phone data today: ${gb(a.phoneBytesToday)} of ${a.settings.dataLimitGb} GB.`}</div>
+          <div class="row"><button class="btn" data-wifi="1">Wi-Fi settings</button>${
+            a.settings.phoneData === 'ask'
+              ? a.settings.phoneDataOkUntil * 1000 > Date.now()
+                ? '<button class="btn2" data-allow="0">Stop using phone data</button>'
+                : '<button class="btn2" data-allow="1">Allow phone data for this trip</button>'
+              : ''
+          }</div>
+        </div>
+        <div class="box">
           <h3>💾 Storage</h3>
           <div class="meter"><span style="width:${Math.round((used / a.totalBytes) * 100)}%"></span></div>
           <div class="muted">${gb(a.freeBytes)} free of ${gb(a.totalBytes)}. Player “${esc(a.name)}”, version ${esc(a.version)}.</div>
@@ -390,6 +496,8 @@ async function openAdmin() {
     try {
       if (b.dataset.x) return close();
       if (b.dataset.hp) return openHeadphones(b.dataset.hp);
+      if (b.dataset.wifi) return openWifi();
+      if (b.dataset.allow) a.settings = await api('/api/admin/settings', { allowPhoneData: b.dataset.allow === '1' });
       if (b.dataset.turns) a.settings = await api('/api/admin/settings', { turns: !a.settings.turns });
       if (b.dataset.vol) a.settings = await api('/api/admin/settings', { maxVolume: a.settings.maxVolume + Number(b.dataset.vol) });
       if (b.dataset.sync) {

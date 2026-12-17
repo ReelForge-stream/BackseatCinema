@@ -34,7 +34,9 @@ MIN_RESUME = 30.0
 class Settings:
     """What a grown-up changes on the grown-ups screen: lip sync and the volume cap. Kept in the media folder."""
 
-    DEFAULTS = {"audioDelayMs": -180, "maxVolume": 70, "turns": True}
+    DEFAULTS = {"audioDelayMs": -180, "maxVolume": 70, "turns": True,
+                # Phone hotspot: finish downloads (auto / ask / never), a daily limit, and playing shows still coming.
+                "phoneData": "auto", "dataLimitGb": 2, "playWhileDownloading": True, "phoneDataOkUntil": 0}
 
     def __init__(self, path: Path):
         self.path = path
@@ -51,6 +53,14 @@ class Settings:
             out["maxVolume"] = int(max(10, min(100, data["maxVolume"])))
         if isinstance(data.get("turns"), bool):
             out["turns"] = data["turns"]
+        if data.get("phoneData") in ("auto", "ask", "never"):
+            out["phoneData"] = data["phoneData"]
+        if isinstance(data.get("dataLimitGb"), (int, float)):
+            out["dataLimitGb"] = int(max(1, min(50, data["dataLimitGb"])))
+        if isinstance(data.get("playWhileDownloading"), bool):
+            out["playWhileDownloading"] = data["playWhileDownloading"]
+        if isinstance(data.get("phoneDataOkUntil"), (int, float)):
+            out["phoneDataOkUntil"] = float(data["phoneDataOkUntil"])
         return out
 
     def update(self, changes: dict) -> dict:
@@ -108,6 +118,9 @@ def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock:
     ]
     if cfg.audio_device and cfg.audio_device != "auto":
         args.append(f"--audio-device={cfg.audio_device}")
+    if any(str(f).startswith("http") for f in files):
+        # Still downloading: our server waits for bytes that haven't come yet, so give it time.
+        args += ["--network-timeout=120", "--cache=yes", "--demuxer-readahead-secs=60"]
     if start > 0:
         # Only the first file resumes; --reset-on-next-file puts the rest back to the beginning.
         args.append(f"--start={start:.1f}")

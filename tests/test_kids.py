@@ -111,7 +111,7 @@ class TurnsInTheAppTests(unittest.TestCase):
         self.assertEqual([k["name"] for k in lib["kids"]], ["Ava", "Ben"])
         self.assertEqual(lib["movies"][0]["kids"], sorted([AVA, BEN]))
         self.assertEqual(lib["shows"][0]["kids"], [AVA])
-        self.assertEqual(lib["turn"], {"enabled": True, "up": AVA, "seq": 0, "ended": None})
+        self.assertEqual(lib["turn"], {"enabled": True, "up": AVA, "seq": 0, "ended": None, "playing": None})
 
     def test_with_turns_an_episode_plays_alone_and_the_end_passes_the_turn(self):
         self.app.play(EP1, AVA)
@@ -124,7 +124,7 @@ class TurnsInTheAppTests(unittest.TestCase):
     def test_stopping_early_doesnt_pass_the_turn(self):
         self.app.play(MOVIE, AVA)
         self.app.on_end(MOVIE, finished=False)
-        self.assertEqual(self.app.status()["turn"], {"enabled": True, "up": AVA, "seq": 0, "ended": None})
+        self.assertEqual(self.app.status()["turn"], {"enabled": True, "up": AVA, "seq": 0, "ended": None, "playing": AVA})
 
     def test_turns_off_episodes_play_on_and_nothing_passes(self):
         self.app.settings.update({"turns": False})

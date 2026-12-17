@@ -21,7 +21,8 @@ FamilyHub buddy screens ──picks──▶ ReelForge (Car Trip) ──720p HEV
 | One-command setup and update (`setup.sh`, `backseat-update`) | ✅ this release |
 | ReelForge Car Trip API | ✅ ReelForge 1.1.3 |
 | FamilyHub "Road Trip" page for the kids' buddy screens | ✅ FamilyHub |
-| Read-only system partition, so switching the car off can't corrupt anything | next |
+| On the road: phone hotspot downloads within a daily limit, shows that play while they download, Wi-Fi on the car screen | ✅ |
+| Keep watching after a stop; read-only system (`--read-only`); NetBird for help from anywhere | ✅ |
 
 Everything here is tested against fakes (no Pi needed); the first run on real hardware is the real test, so check the
 screen, the sound on every headphone and a DVD before the first long drive.
@@ -30,7 +31,8 @@ screen, the sound on every headphone and a DVD before the first long drive.
 
 Every 2 minutes (and 1 minute after boot) `backseat-sync`:
 
-1. checks the Pi is on your home Wi-Fi (`home_ssids`), so it doesn't burn a phone hotspot;
+1. checks where the Pi is: home Wi-Fi (`home_ssids`, or set on the screen) gets everything; a phone hotspot only this
+   trip's picks within the day's phone-data limit, or nothing if phone data isn't allowed;
 2. asks ReelForge for the Car Trip manifest: every ready copy with its size and SHA-256;
 3. deletes shows no kid has picked any more, which frees space first;
 4. downloads new shows in the order the kids picked them (a season's episodes in order), resuming any download the car drove away from, and checks every file's SHA-256 before it goes live;
@@ -79,6 +81,11 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
 - **Picking:** tap a show or movie. A show opens its episodes with one big button: *Play* or *Keep watching · Episode N*.
   Episodes play on into the next one.
 - **Watching:** tap the picture to pause; the ✕ at the top goes back to the picker. Shows resume where they stopped.
+- **After a stop:** when the car comes back on, the screen asks *Keep watching Rocket Pups?* (anything watched in the
+  last 6 hours that isn't finished). One tap carries on, for the kid who picked it.
+- **Shows still coming:** everything the kids picked is on the screen even if it isn't downloaded yet. *Watch now* or
+  *Coming · 45%* plays while it comes down; *Ready at home* waits for home Wi-Fi (no internet, or not enough phone data
+  left today). A show ReelForge is still converting doesn't show until it's ready.
 - **DVD:** put a disc in the USB drive and a *Play the DVD* button appears.
 - **Grown-ups:** hold the 🔒 for 3 seconds: headphones, the loudest the headphones can go, *Sync now* and storage.
 - **Headphones** (Grown-ups → *Set up headphones*): each transmitter, plugged in or not, with its two headphones
@@ -90,6 +97,42 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
     (PipeWire) and *Restart Pi* buttons where they help.
   - *Lip-sync check*: a circle flashes with a beep; nudge until they land together, then *Save*. Bluetooth headphones lag,
     so sound plays early (180 ms to start). Check it again with a real show.
+
+## On the road: Wi-Fi and phone data
+
+The player decides by itself, so nobody has to think about it:
+
+- **Home Wi-Fi** (the driveway): downloads everything, through ReelForge's home address.
+- **Any other network** (a phone hotspot): only this trip's picks, next-up first, within the day's phone-data limit
+  (2 GB to start; about 0.75 GB per hour of show), through ReelForge's away address (`away_url`, e.g.
+  `https://home.reelforge.stream`). The phone hotspot is marked *metered*, so the Pi uses it gently.
+- **No network:** everything on the player still plays.
+
+**Grown-ups → Wi-Fi settings:** saved networks (tap *Home Wi-Fi* / *Phone hotspot* to change which is which, *Forget*),
+*Add a network* with a big on-screen keyboard, and for phone hotspots: finish downloads *Never*, *Ask first* (Grown-ups →
+*Allow phone data for this trip*, for 12 hours) or *Automatically*; *Play a show that isn't downloaded yet*; the daily
+limit and today's meter.
+
+A show that plays before it's downloaded comes down once: the player plays the part already on the Pi while the rest
+arrives (`/stream/<id>.mp4` on the Pi waits for bytes that haven't come yet). If the signal drops for 90 seconds it
+stops, and the show resumes from there later.
+
+## Power cuts, updates and remote help
+
+**Read-only protection.** The Pi loses power whenever the car turns off, which can corrupt its system over time. With
+read-only protection, the system can't change at all while it runs; anything written goes to memory and is gone at
+the next start. Shows, settings and Wi-Fi networks added on the screen live on their own drive, which stays writable.
+
+1. Give the shows their own drive. Easiest: boot Raspberry Pi OS from an SD card and keep the NVMe for shows:
+   `sudo ./setup.sh --data-disk /dev/nvme0n1` (**erases that drive**; it asks you to type ERASE). A USB drive works too.
+2. `sudo ./setup.sh --read-only`, then `sudo reboot`. Turn it off with `sudo ./setup.sh --writable` and a restart.
+
+With protection on, `sudo backseat-update` turns it off, restarts, updates, turns it back on and restarts again (a few
+minutes; keep the Pi on home Wi-Fi). What happened goes in `/srv/backseat/update.log`.
+
+**NetBird.** Setup asks the first time whether to join your NetBird network (or run it with `--netbird`): it asks for the
+management address (default `https://vpn.hardynetworks.net`) and a setup key, typed hidden and not saved. Then you can
+SSH in and run `sudo backseat-update` from anywhere the car has internet.
 
 Logs: `journalctl -u backseat-kiosk -f` (screen and player) and `journalctl -u backseat-sync -f`.
 With a keyboard plugged in, Ctrl+Alt+F2 gives a console.
@@ -108,12 +151,13 @@ Grown-ups → *Set up headphones*; from a console, `wpctl status` should show bo
 | `reelforge.api_key_file` | `/etc/backseat/reelforge.key` | File holding the API key |
 | `player.name` | `backseat` | Name shown in FamilyHub |
 | `player.media_dir` | `/srv/backseat/media` | Where shows go |
-| `sync.home_ssids` | `[]` | Only sync on these Wi-Fi networks. Empty: any network |
+| `sync.home_ssids` | `[]` | Home Wi-Fi: everything downloads here; other networks count as phone hotspots. Empty: every network is home |
 | `sync.min_free_gb` | `5` | Space always left free |
 | `playback.hwdec` | `auto-safe` | mpv hardware decoding |
 | `playback.audio_device` | `pipewire/backseat_headphones` | Where the sound goes |
 | `playback.dvd_device` | `/dev/sr0` | The DVD drive |
 | `playback.transmitters` | `2` | Bluetooth transmitters the headphones screen expects |
+| `reelforge.away_url` | empty | ReelForge from anywhere (https), for phone hotspots; empty = home only |
 | `playback.web_port` | `8770` | The show picker's port (on the Pi only) |
 
 Lip sync and the volume cap are set on the screen (grown-ups) and kept in `/srv/backseat/media/settings.json`.

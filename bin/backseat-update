@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Update Backseat Cinema: pull the latest code where it was cloned, then run setup again.
+# With read-only protection on, nothing on the system can change while it runs, so this turns protection off,
+# restarts, updates, turns protection back on and restarts again (a few minutes; keep it on home Wi-Fi).
+set -euo pipefail
+[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+
+SRC="$(cat /etc/backseat/source)"
+MARK=/srv/backseat/.update-pending
+LOG=/srv/backseat/update.log
+
+overlay_on() { [[ "$(findmnt -n -o FSTYPE /)" == "overlay" ]]; }
+pull() { sudo -u "$(stat -c %U "$SRC")" git -C "$SRC" pull --ff-only; }
+
+if [[ "${1:-}" == "--resume" ]]; then
+  # Run at boot by backseat-update-resume.service, with protection off. Whatever happens, protection goes back on.
+  rm -f "$MARK"  # first, so a failed update can never loop
+  {
+    echo "== update $(date)"
+    for _ in $(seq 1 30); do git -C "$SRC" ls-remote -q origin >/dev/null 2>&1 && break; sleep 2; done
+    if pull && "$SRC/setup.sh" --after-update; then echo "updated"; else echo "update FAILED: the old version stays"; fi
+    raspi-config nonint enable_overlayfs
+  } >>"$LOG" 2>&1
+  systemctl reboot
+  exit 0
+fi
+
+if overlay_on; then
+  echo "Read-only protection is on. The Pi restarts, updates, and restarts again (a few minutes)."
+  echo "Keep it powered and on home Wi-Fi. What happened goes in $LOG."
+  touch "$MARK"
+  raspi-config nonint disable_overlayfs
+  systemctl reboot
+  exit 0
+fi
+
+pull
+exec "$SRC/setup.sh" "$@"

@@ -17,6 +17,8 @@ class Config:
     api_key: str
     # Where shows, posters and the library list live (the writable media partition).
     media_dir: Path
+    # ReelForge's address from anywhere (a phone hotspot), e.g. https://home.reelforge.stream. Empty: home only.
+    away_url: str = ""
     # Name this player reports to ReelForge, shown in FamilyHub.
     player_name: str = "backseat"
     # Only sync while connected to one of these Wi-Fi networks. Empty: whenever the server answers.
@@ -55,8 +57,13 @@ def load(path: Path = DEFAULT_PATH) -> Config:
     if not key:
         raise ValueError(f"{path}: set [reelforge] api_key_file (or api_key)")
 
+    away = str(rf.get("away_url", "")).strip().rstrip("/")
+    if away and not away.startswith("https://"):
+        raise ValueError(f"{path}: [reelforge] away_url must start with https:// (it goes over the internet)")
+
     return Config(
         server_url=url,
+        away_url=away,
         api_key=key,
         media_dir=Path(player.get("media_dir", "/srv/backseat/media")),
         player_name=str(player.get("name", "backseat")),
