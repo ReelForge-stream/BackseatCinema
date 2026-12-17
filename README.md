@@ -69,6 +69,13 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
 
 ## On the screen
 
+- **Who's picking?** With two or more kids on the player, it starts here: each kid's star in their Family Hub colour,
+  how many shows they picked, and *Everyone's shows* for watching together. Tapping a star shows that kid's own picks
+  (*My picks*, *Shows*, *Movies*, or *Everyone's*); coloured dots on each poster show who picked it. *Not Ava?* goes back.
+  Names and colours come from Family Hub through ReelForge (1.1.4 or newer); until then kids show as "Kid 1", "Kid 2".
+- **Taking turns:** when an episode or movie plays to the end, the next kid gets *Your turn to pick!*, or everyone can
+  watch the next episode together (which uses up nobody's turn). With turns on, episodes play one at a time; tapping ✕
+  partway doesn't pass the turn. Grown-ups → *Take turns: On/Off* (off: episodes play on, as before).
 - **Picking:** tap a show or movie. A show opens its episodes with one big button: *Play* or *Keep watching · Episode N*.
   Episodes play on into the next one.
 - **Watching:** tap the picture to pause; the ✕ at the top goes back to the picker. Shows resume where they stopped.
