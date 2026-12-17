@@ -73,14 +73,23 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
   Episodes play on into the next one.
 - **Watching:** tap the picture to pause; the ✕ at the top goes back to the picker. Shows resume where they stopped.
 - **DVD:** put a disc in the USB drive and a *Play the DVD* button appears.
-- **Grown-ups:** hold the 🔒 for 3 seconds: lip sync (Bluetooth headphones lag; about −180 ms is typical), the loudest the
-  headphones can go, *Sync now* and storage.
+- **Grown-ups:** hold the 🔒 for 3 seconds: headphones, the loudest the headphones can go, *Sync now* and storage.
+- **Headphones** (Grown-ups → *Set up headphones*): each transmitter, plugged in or not, with its two headphones
+  (colour stickers: A = Red and Blue, B = Green and Yellow).
+  - *Play test sound* plays a chime on that transmitter only; kids tap *I hear it* on their headphone. The Pi sees the
+    transmitters but never the headphones paired to them, so this is how a silent headphone is found.
+  - *Pair a headphone*: five steps with pictures of which light should flash, ending with a chime to check.
+  - *Fix a sound problem*: silent, no sound, crackling, lip sync, too quiet, transmitter missing; with *Restart sound*
+    (PipeWire) and *Restart Pi* buttons where they help.
+  - *Lip-sync check*: a circle flashes with a beep; nudge until they land together, then *Save*. Bluetooth headphones lag,
+    so sound plays early (180 ms to start). Check it again with a real show.
 
 Logs: `journalctl -u backseat-kiosk -f` (screen and player) and `journalctl -u backseat-sync -f`.
 With a keyboard plugged in, Ctrl+Alt+F2 gives a console.
 
 **Sound:** setup adds a PipeWire output called `backseat_headphones` that plays to every USB audio device at once (the two
-transmitters). If a headphone is silent, check `wpctl status` shows both transmitters under *Sinks*.
+transmitters), and makes it the default output so the lip-sync beep goes there too. If a headphone is silent, start with
+Grown-ups → *Set up headphones*; from a console, `wpctl status` should show both transmitters under *Sinks*.
 
 ## Settings
 
@@ -97,6 +106,7 @@ transmitters). If a headphone is silent, check `wpctl status` shows both transmi
 | `playback.hwdec` | `auto-safe` | mpv hardware decoding |
 | `playback.audio_device` | `pipewire/backseat_headphones` | Where the sound goes |
 | `playback.dvd_device` | `/dev/sr0` | The DVD drive |
+| `playback.transmitters` | `2` | Bluetooth transmitters the headphones screen expects |
 | `playback.web_port` | `8770` | The show picker's port (on the Pi only) |
 
 Lip sync and the volume cap are set on the screen (grown-ups) and kept in `/srv/backseat/media/settings.json`.

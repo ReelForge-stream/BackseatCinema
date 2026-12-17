@@ -180,6 +180,14 @@ function ago(t) {
   return `${Math.round(s / 86400)} days ago`;
 }
 
+function hpSummary(au) {
+  if (!au) return '';
+  if (!au.soundServer) return 'The sound system isn’t answering.';
+  const found = au.transmitters.filter((t) => t.found).length;
+  const all = au.transmitters.length;
+  return `${found} of ${all} transmitters plugged in${au.combined ? '' : ', and the “all headphones” output is missing'}.`;
+}
+
 async function openAdmin() {
   let a;
   try {
@@ -210,9 +218,10 @@ async function openAdmin() {
       <div class="head"><h2>Grown-ups</h2><button class="close" data-x="1" aria-label="Close">✕</button></div>
       <div class="cards">
         <div class="box">
-          <h3>🎧 Lip sync</h3>
-          <div class="muted">If voices come before or after lips move, nudge this. Bluetooth headphones usually need about −180 ms.</div>
-          <div class="row"><button class="step" data-delay="-20">−</button><span class="val">${s.audioDelayMs} ms</span><button class="step" data-delay="20">+</button></div>
+          <h3>🎧 Headphones</h3>
+          <div>${hpSummary(a.audio)}</div>
+          <div class="muted">${earlyText(-s.audioDelayMs)} for lip sync.</div>
+          <div class="row"><button class="btn" data-hp="home">Set up headphones</button><button class="btn2" data-hp="lipsync">Lip-sync check</button></div>
         </div>
         <div class="box">
           <h3>🔊 Loudest allowed</h3>
@@ -247,7 +256,7 @@ async function openAdmin() {
     if (!b) return;
     try {
       if (b.dataset.x) return close();
-      if (b.dataset.delay) a.settings = await api('/api/admin/settings', { audioDelayMs: a.settings.audioDelayMs + Number(b.dataset.delay) });
+      if (b.dataset.hp) return openHeadphones(b.dataset.hp);
       if (b.dataset.vol) a.settings = await api('/api/admin/settings', { maxVolume: a.settings.maxVolume + Number(b.dataset.vol) });
       if (b.dataset.sync) {
         await api('/api/admin/sync', {});

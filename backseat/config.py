@@ -29,6 +29,8 @@ class Config:
     hwdec: str = "auto-safe"
     audio_device: str = "pipewire/backseat_headphones"
     dvd_device: str = "/dev/sr0"
+    # How many Bluetooth transmitters the headphones screen expects (a missing one shows as "not found").
+    transmitters: int = 2
     # The show picker's local web server (only the Pi's own browser uses it).
     web_port: int = 8770
 
@@ -64,5 +66,6 @@ def load(path: Path = DEFAULT_PATH) -> Config:
         hwdec=str(playback.get("hwdec", "auto-safe")),
         audio_device=str(playback.get("audio_device", "pipewire/backseat_headphones")),
         dvd_device=str(playback.get("dvd_device", "/dev/sr0")),
+        transmitters=max(1, min(6, int(playback.get("transmitters", 2)))),
         web_port=int(playback.get("web_port", 8770)),
     )
