@@ -1,0 +1,6 @@
+// Backseat Cinema: the car screen (user backseat) may join, add and forget Wi-Fi networks.
+polkit.addRule(function (action, subject) {
+  if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0 && subject.user === "backseat") {
+    return polkit.Result.YES;
+  }
+});

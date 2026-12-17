@@ -45,8 +45,11 @@ class Result:
     failed: list[str] = field(default_factory=list)
     skipped_for_space: list[str] = field(default_factory=list)
     pending_on_server: int = 0
-    # Not on home Wi-Fi, so nothing was asked of ReelForge.
+    # Nothing was asked of ReelForge: no network, or away from home with phone data not allowed.
     away: bool = False
+    # Away from home on a phone hotspot: this many bytes of phone data used, and picks left for home.
+    phone_bytes: int = 0
+    skipped_for_data: list[str] = field(default_factory=list)
 
 
 def camel(o):
@@ -62,8 +65,8 @@ def camel(o):
 class Server:
     """The bits of the ReelForge Car Trip API the player uses."""
 
-    def __init__(self, cfg: Config):
-        self.base = cfg.server_url
+    def __init__(self, cfg: Config, base: str | None = None):
+        self.base = base or cfg.server_url
         self.timeout = cfg.timeout_seconds
         self.headers = {
             "Authorization": f'MediaBrowser Client="Backseat Cinema", Device="{cfg.player_name}", '
@@ -159,6 +162,21 @@ class Library:
         items = sorted(entries.values(), key=lambda e: (e.get("seriesName") or e.get("title") or "", e.get("season") or 0, e.get("episode") or 0))
         write_json(self.index, {"items": items})
 
+    def edit(self, change) -> dict[str, dict]:
+        """Read, change and write library.json under a lock: the sync and the picker (a show downloading while
+        it plays) both add to it."""
+        with open(self.root / ".library.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            entries = self.entries()
+            change(entries)
+            self.save(entries)
+            return entries
+
+    def downloading(self, item_id: str) -> int:
+        """Bytes of a download in progress (0 if none)."""
+        p = self.part(item_id)
+        return p.stat().st_size if p.exists() else 0
+
     def present(self, item_id: str, entry: dict | None) -> bool:
         """The file is there and matches what the library list says about it (size check; SHA-256 was checked on download)."""
         p = self.video(item_id)
@@ -176,9 +194,23 @@ def norm_id(value: str) -> str:
     return value.replace("-", "").lower()
 
 
-def download(server: Server, lib: Library, item: dict) -> None:
-    """Downloads one copy, resuming a partial download, and checks it before it goes live."""
+class ItemBusy(Exception):
+    """Another process (the picker playing it while it downloads, or the sync) is downloading this one."""
+
+
+def download(server: Server, lib: Library, item: dict, on_bytes=None) -> None:
+    """Downloads one copy, resuming a partial download, and checks it before it goes live.
+    on_bytes(n) is told about every block (phone data is counted)."""
     item_id = norm_id(item["itemId"])
+    with open(lib.root / f".{item_id}.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ItemBusy(item_id) from None
+        _download(server, lib, item, item_id, on_bytes)
+
+
+def _download(server: Server, lib: Library, item: dict, item_id: str, on_bytes) -> None:
     part = lib.part(item_id)
     expected = int(item["sizeBytes"])
     have = part.stat().st_size if part.exists() else 0
@@ -194,6 +226,9 @@ def download(server: Server, lib: Library, item: dict) -> None:
             with open(part, "ab" if have else "wb") as f:
                 while block := r.read(CHUNK):
                     f.write(block)
+                    f.flush()  # the picker may be playing this file as it grows
+                    if on_bytes:
+                        on_bytes(len(block))
                 f.flush()
                 os.fsync(f.fileno())
 
@@ -208,11 +243,21 @@ def download(server: Server, lib: Library, item: dict) -> None:
         raise ValueError(f"checksum mismatch for {item['title']}")
     os.replace(part, lib.video(item_id))
 
+    fetch_poster(server, lib, item)
+
+
+def fetch_poster(server: Server, lib: Library, item: dict, on_bytes=None) -> None:
+    item_id = norm_id(item["itemId"])
     try:
-        with server.open(item["posterUrl"]) as r, open(lib.poster(item_id), "wb") as f:
-            shutil.copyfileobj(r, f)
+        with server.open(item["posterUrl"]) as r:
+            data = r.read(5 * 1024 * 1024)
+        tmp = lib.poster(item_id).with_suffix(".tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, lib.poster(item_id))
+        if on_bytes:
+            on_bytes(len(data))
     except (urllib.error.URLError, OSError) as e:  # a missing poster doesn't stop the show
-        log.info("no poster for %s: %s", item["title"], e)
+        log.info("no poster for %s: %s", item.get("title"), e)
 
 
 def entry_for(item: dict) -> dict:
@@ -223,65 +268,120 @@ def entry_for(item: dict) -> dict:
     return e
 
 
-def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, check_ssid: bool = True) -> Result:
+class Meter:
+    """Counts phone data as it comes down, writing it out every 16 MB so a power cut loses little."""
+
+    def __init__(self, usage):
+        self.usage = usage
+        self.pending = 0
+        self.total = 0
+
+    def __call__(self, n: int) -> None:
+        self.pending += n
+        self.total += n
+        if self.pending >= 16 * 1024 * 1024:
+            self.flush()
+
+    def flush(self) -> None:
+        if self.usage is not None and self.pending:
+            self.usage.add(self.pending)
+        self.pending = 0
+
+
+def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, check_ssid: bool = True,
+         settings: dict | None = None, usage=None) -> Result:
+    from .network import DataUsage, Networks, phone_data_allowed
+
     result = Result()
-    if check_ssid and cfg.home_ssids:
+    place = "home"
+    if check_ssid:
         net = ssid if ssid is not None else current_ssid()
-        if net not in cfg.home_ssids:
-            log.info("not on home Wi-Fi (%s); skipping", net or "no Wi-Fi")
+        place = Networks(cfg).where(net)
+        if place == "offline":
+            log.info("no Wi-Fi; skipping")
             result.away = True
             return result
+        if place == "away":
+            if settings is None:
+                from .player import Settings
 
-    server = server or Server(cfg)
+                settings = Settings(cfg.media_dir / "settings.json").get()
+            if not cfg.away_url or not phone_data_allowed(settings):
+                log.info("on %s, not home Wi-Fi, and phone data isn't allowed; skipping", net)
+                result.away = True
+                return result
+    away = place == "away"
+    limit_gb = float((settings or {}).get("dataLimitGb", 2))
+    usage = usage if usage is not None else (DataUsage(cfg.media_dir) if away else None)
+    meter = Meter(usage)
+
+    server = server or Server(cfg, cfg.away_url if away else None)
     lib = Library(cfg.media_dir)
     manifest = server.manifest()
     wanted = {norm_id(i["itemId"]): i for i in manifest.get("items", [])}
+    # The picker shows what's still coming (and can play it while it downloads), even offline.
+    write_json(lib.root / "manifest.json", {"items": list(wanted.values()), "pending": manifest.get("pending", 0)})
     if "kids" in manifest:  # names and colours for "Who's picking?" (ReelForge 1.1.5 and newer)
         from .kids import Kids
 
         Kids(lib.root / "kids.json").save(manifest["kids"])
     result.pending_on_server = int(manifest.get("pending", 0))
-    entries = lib.entries()
 
     # 1. Shows nobody picks any more go first, to make room.
-    for item_id in list(entries):
-        if item_id not in wanted:
-            lib.video(item_id).unlink(missing_ok=True)
-            lib.poster(item_id).unlink(missing_ok=True)
-            result.deleted.append(entries.pop(item_id).get("title") or item_id)
+    def drop_unpicked(entries):
+        for item_id in list(entries):
+            if item_id not in wanted:
+                lib.video(item_id).unlink(missing_ok=True)
+                lib.poster(item_id).unlink(missing_ok=True)
+                result.deleted.append(entries.pop(item_id).get("title") or item_id)
+
+    entries = lib.edit(drop_unpicked)
     for stray in lib.root.glob("*.mp4*"):
         stem = stray.name.split(".")[0]
         if stem not in wanted:
             stray.unlink(missing_ok=True)
-    lib.save(entries)
+
+    # Posters for everything first (small), so shows still coming have one on the screen.
+    if not away:
+        for item_id, item in wanted.items():
+            if not lib.poster(item_id).exists():
+                fetch_poster(server, lib, item)
 
     # 2. New or changed shows, in the manifest's order: ReelForge lists them in the order the kids picked them
     #    (a season's episodes in order), so the first picks are in the car first if it leaves mid-sync.
     reserve = int(cfg.min_free_gb * 1024**3)
     todo = [i for k, i in wanted.items() if not (lib.present(k, entries.get(k)) and entries[k].get("sha256") == i["sha256"].lower())]
-    for item in todo:
-        item_id = norm_id(item["itemId"])
-        part = lib.part(item_id)
-        need = int(item["sizeBytes"]) - (part.stat().st_size if part.exists() else 0)
-        if lib.free_bytes() - need < reserve:
-            result.skipped_for_space.append(item["title"])
-            continue
-        try:
-            log.info("downloading %s (%.1f GB)", item["title"], int(item["sizeBytes"]) / 1e9)
-            download(server, lib, item)
-            entries[item_id] = entry_for(item)
-            lib.save(entries)
-            result.downloaded.append(item["title"])
-        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-            log.warning("couldn't download %s: %s", item["title"], e)
-            result.failed.append(item["title"])
+    try:
+        for item in todo:
+            item_id = norm_id(item["itemId"])
+            need = int(item["sizeBytes"]) - lib.downloading(item_id)
+            if lib.free_bytes() - need < reserve:
+                result.skipped_for_space.append(item["title"])
+                continue
+            if away and need > usage.left(limit_gb) - meter.pending:
+                result.skipped_for_data.append(item["title"])
+                continue
+            try:
+                log.info("downloading %s (%.1f GB)%s", item["title"], int(item["sizeBytes"]) / 1e9, " on phone data" if away else "")
+                download(server, lib, item, on_bytes=meter if away else None)
+                lib.edit(lambda e, i=item_id, it=item: e.__setitem__(i, entry_for(it)))
+                result.downloaded.append(item["title"])
+            except ItemBusy:
+                log.info("%s is already downloading (playing while it downloads)", item["title"])
+            except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+                log.warning("couldn't download %s: %s", item["title"], e)
+                result.failed.append(item["title"])
+    finally:
+        meter.flush()
+        result.phone_bytes = meter.total
 
     # Refresh details (titles, kids) of shows that were already here.
-    for item_id, item in wanted.items():
-        if item_id in entries:
-            entries[item_id] = entry_for(item)
-    lib.save(entries)
+    def refresh(entries):
+        for item_id, item in wanted.items():
+            if item_id in entries:
+                entries[item_id] = entry_for(item)
 
+    entries = lib.edit(refresh)
     have = [k for k in entries if lib.present(k, entries[k])]
     try:
         server.report(cfg.player_name, have, lib.free_bytes(), lib.total_bytes())
@@ -316,6 +416,7 @@ def run_locked(cfg: Config, check_ssid: bool = True, server: Server | None = Non
         write_json(status, {
             "at": time.time(), "ok": not r.failed, "downloaded": r.downloaded, "deleted": r.deleted,
             "failed": r.failed, "skippedForSpace": r.skipped_for_space, "pendingOnServer": r.pending_on_server,
+            "skippedForData": r.skipped_for_data, "phoneBytes": r.phone_bytes,
         })
         return r
 

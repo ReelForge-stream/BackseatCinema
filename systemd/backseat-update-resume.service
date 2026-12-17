@@ -1,0 +1,14 @@
+[Unit]
+Description=Backseat Cinema: finish an update (read-only protection was switched off for it)
+ConditionPathExists=/srv/backseat/.update-pending
+Wants=network-online.target
+After=network-online.target local-fs.target
+Before=backseat-kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/backseat-update --resume
+TimeoutStartSec=40min
+
+[Install]
+WantedBy=multi-user.target

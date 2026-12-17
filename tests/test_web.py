@@ -126,7 +126,7 @@ class PickerTests(unittest.TestCase):
 
     def test_grown_up_settings_are_kept_within_limits_and_applied(self):
         status, s = self.post("/api/admin/settings", {"audioDelayMs": -5000, "maxVolume": 300})
-        self.assertEqual(s, {"audioDelayMs": -1000, "maxVolume": 100, "turns": True})
+        self.assertEqual({k: s[k] for k in ("audioDelayMs", "maxVolume", "turns")}, {"audioDelayMs": -1000, "maxVolume": 100, "turns": True})
         self.assertEqual(self.player.calls[-1], ("delay", -1000))
         _, body = self.get("/api/admin")
         a = json.loads(body)
@@ -178,7 +178,7 @@ class PlayerRuleTests(unittest.TestCase):
         self.assertEqual(p.resume_at("never"), 0)
 
     def test_settings_defaults(self):
-        self.assertEqual(Settings(self.dir / "none.json").get(), {"audioDelayMs": -180, "maxVolume": 70, "turns": True})
+        self.assertEqual(Settings(self.dir / "none.json").get(), {"audioDelayMs": -180, "maxVolume": 70, "turns": True, "phoneData": "auto", "dataLimitGb": 2, "playWhileDownloading": True, "phoneDataOkUntil": 0})
 
 
 if __name__ == "__main__":

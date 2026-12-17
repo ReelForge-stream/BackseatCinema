@@ -3,6 +3,9 @@
 [reelforge]
 # Your ReelForge server, as the Pi can reach it (home network address or NetBird name). Port 8096.
 url = "http://reelforge.example:8096"
+# ReelForge's address from anywhere, for downloads on a phone hotspot (your NetBird proxy, https only).
+# Leave empty to download at home only.
+away_url = ""
 # A ReelForge API key (Server settings → API Keys → "Backseat Cinema"). setup.sh writes it to this file.
 api_key_file = "/etc/backseat/reelforge.key"
 
@@ -13,7 +16,8 @@ name = "backseat"
 media_dir = "/srv/backseat/media"
 
 [sync]
-# Only download while on these Wi-Fi networks (the driveway). Leave empty to sync whenever ReelForge answers.
+# Home Wi-Fi: download everything here (the driveway). Other networks count as phone hotspots: only this trip's
+# picks, within the day's phone-data limit (Grown-ups → Wi-Fi). Leave empty to treat every network as home.
 home_ssids = []
 # Always leave this much free space on the drive.
 min_free_gb = 5

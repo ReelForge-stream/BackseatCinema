@@ -97,7 +97,7 @@ class Turns:
     def view(self, ids: list[str]) -> dict:
         d = self._read()
         up = d.get("up") if d.get("up") in ids else (ids[0] if ids else None)
-        return {"up": up, "seq": int(d.get("seq") or 0), "ended": d.get("ended")}
+        return {"up": up, "seq": int(d.get("seq") or 0), "ended": d.get("ended"), "playing": d.get("playing")}
 
     def started(self, picker: str | None) -> None:
         """Something started playing; picker is the kid who picked it, or None when watching together."""

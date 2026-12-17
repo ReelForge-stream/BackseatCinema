@@ -25,6 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck -S warning setup.sh install.sh bin/backseat-session
-      - run: bash -n setup.sh && sh -n bin/backseat-session
+      - run: shellcheck -S warning setup.sh install.sh bin/backseat-session bin/backseat-update
+      - run: bash -n setup.sh && bash -n bin/backseat-update && sh -n bin/backseat-session
       - run: for f in backseat/ui/*.js; do node --check "$f"; done
