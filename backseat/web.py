@@ -2,10 +2,10 @@
 
   GET  /                      the picker (ui/index.html)
   GET  /api/library           movies, shows with their episodes, "keep watching", is a DVD in
-  POST /api/play {id}         play a movie, or an episode and then the rest of its show
+  POST /api/play {id, kid?}   play a movie, or an episode (and the rest of its show when turns are off); kid = who picked it
   POST /api/play-dvd          play the DVD
   POST /api/stop              stop playing
-  GET  /api/status            what's playing
+  GET  /api/status            what's playing, and whose turn it is (a show played to the end passes the turn)
   GET  /api/admin             grown-ups: settings, storage, last sync
   POST /api/admin/settings    {audioDelayMs, maxVolume}
   POST /api/admin/sync        sync with ReelForge now (any network)
@@ -36,6 +36,7 @@ from urllib.parse import urlparse
 from . import __version__
 from .audio import Audio, reboot
 from .config import Config, load
+from .kids import Kids, Turns
 from .player import MIN_RESUME, Player, Progress, Settings, dvd_inserted
 from .sync import Busy, Library, run_locked
 
@@ -56,7 +57,9 @@ class App:
         self.settings = Settings(cfg.media_dir / "settings.json")
         self.progress = Progress(cfg.media_dir / "progress.json")
         runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or cfg.media_dir)
-        self.player = player or Player(cfg, self.settings, self.progress, runtime)
+        self.kids = Kids(cfg.media_dir / "kids.json")
+        self.turns = Turns(cfg.media_dir / "turn.json")
+        self.player = player or Player(cfg, self.settings, self.progress, runtime, on_end=self.on_end)
         self.dvd = dvd
         self.audio = audio or Audio(cfg, runtime)
         self.reboot = reboot
@@ -85,6 +88,7 @@ class App:
             "watched": bool(p.get("watched")),
             "poster": self.poster(e["itemId"]),
             "at": float(p.get("at") or 0),
+            "kids": sorted({k.lower() for k in e.get("kids") or [] if isinstance(k, str)}),
         }
 
     def library(self) -> dict:
@@ -113,28 +117,71 @@ class App:
                 "next": nxt["id"],
                 "progress": nxt["progress"],
                 "at": max(c["at"] for c in cards),
+                "kids": sorted({k for c in cards for k in c["kids"]}),
             })
         movies.sort(key=lambda m: m["title"].lower())
         show_list.sort(key=lambda s: s["name"].lower())
         keep = [{"kind": "movie", "id": m["id"], "at": m["at"]} for m in movies if m["progress"] > 0]
         keep += [{"kind": "show", "id": s["id"], "at": s["at"]} for s in show_list if s["progress"] > 0]
         keep.sort(key=lambda k: -k["at"])
-        return {"movies": movies, "shows": show_list, "keepWatching": keep[:8], "dvd": self.dvd(self.cfg.dvd_device), "playing": self.player.status()}
+        roster = self.kids.roster(entries)
+        return {
+            "movies": movies, "shows": show_list, "keepWatching": keep[:8],
+            "dvd": self.dvd(self.cfg.dvd_device), "playing": self.player.status(),
+            "kids": roster, "turn": self.turn_view(roster),
+        }
+
+    # ---------- whose turn ----------
+    def turn_view(self, roster: list[dict] | None = None) -> dict:
+        roster = self.kids.roster(self.entries()) if roster is None else roster
+        on = self.settings.get()["turns"] and len(roster) >= 2
+        return {"enabled": on, **self.turns.view([k["id"] for k in roster])}
+
+    def status(self) -> dict:
+        return {**self.player.status(), "turn": self.turn_view()}
+
+    def next_episode(self, item_id: str) -> dict | None:
+        entries = self.entries()
+        e = entries.get(item_id)
+        if not e or e.get("kind") != "episode":
+            return None
+        key = e.get("seriesId") or e.get("seriesName")
+        eps = sorted((x for x in entries.values() if x.get("kind") == "episode" and (x.get("seriesId") or x.get("seriesName")) == key), key=_sort_key)
+        ids = [x["itemId"] for x in eps]
+        i = ids.index(item_id)
+        if i + 1 >= len(eps):
+            return None
+        n = eps[i + 1]
+        label = f"Episode {n['episode']}" if n.get("episode") is not None else (n.get("title") or "the next one")
+        return {"id": n["itemId"], "show": n.get("seriesName") or "", "label": label}
+
+    def on_end(self, item_id: str, finished: bool) -> None:
+        """The player stopped. Played to the end with turns on: the next kid picks."""
+        if not finished or not self.turn_view()["enabled"]:
+            return
+        roster = self.kids.roster(self.entries())
+        e = self.entries().get(item_id) or {}
+        title = e.get("seriesName") or e.get("title") or ""
+        self.turns.finished([k["id"] for k in roster], title, self.next_episode(item_id), episode=e.get("kind") == "episode")
 
     # ---------- playing ----------
-    def play(self, item_id: str) -> dict:
+    def play(self, item_id: str, kid: str | None = None) -> dict:
+        """kid: who picked it (their turn), or None when watching together."""
         entries = self.entries()
         e = entries.get(item_id)
         if not e:
             raise LookupError("That show isn't on the player any more.")
         files, title = [self.lib.video(item_id)], e.get("title") or ""
+        turns = self.turn_view()["enabled"]
         if e.get("kind") == "episode":
             key = e.get("seriesId") or e.get("seriesName")
             eps = sorted((x for x in entries.values() if x.get("kind") == "episode" and (x.get("seriesId") or x.get("seriesName")) == key), key=_sort_key)
             ids = [x["itemId"] for x in eps]
-            files = [self.lib.video(i) for i in ids[ids.index(item_id):]]
+            # With turns on, one episode at a time: when it ends, the next kid picks (or everyone watches the next one).
+            files = [self.lib.video(i) for i in ids[ids.index(item_id):]][: 1 if turns else None]
             title = e.get("seriesName") or title
         start = self.progress.resume_at(item_id)
+        self.turns.started(kid if isinstance(kid, str) and kid in {k["id"] for k in self.kids.roster(entries)} else None)
         self.player.play(files, start, title)
         return {"playing": True, "title": title, "resumed": start > 0}
 
@@ -223,7 +270,7 @@ def make_handler(app: App):
                 if path == "/api/library":
                     return self.send_json(app.library())
                 if path == "/api/status":
-                    return self.send_json(app.player.status())
+                    return self.send_json(app.status())
                 if path == "/api/admin":
                     return self.send_json(app.admin())
                 if path == "/api/audio":
@@ -250,7 +297,8 @@ def make_handler(app: App):
                     item_id = str(b.get("id", "")).replace("-", "").lower()
                     if not ID.match(item_id):
                         return self.send_json({"error": "not a show"}, 400)
-                    return self.send_json(app.play(item_id))
+                    kid = b.get("kid")
+                    return self.send_json(app.play(item_id, kid.lower() if isinstance(kid, str) else None))
                 if path == "/api/play-dvd":
                     if not app.dvd(app.cfg.dvd_device):
                         return self.send_json({"error": "There's no DVD in the drive."}, 409)
@@ -265,6 +313,8 @@ def make_handler(app: App):
                         changes["audioDelayMs"] = int(b["audioDelayMs"])
                     if isinstance(b.get("maxVolume"), (int, float)):
                         changes["maxVolume"] = int(b["maxVolume"])
+                    if isinstance(b.get("turns"), bool):
+                        changes["turns"] = b["turns"]
                     s = app.settings.update(changes)
                     app.player.set_audio_delay(s["audioDelayMs"])
                     return self.send_json(s)

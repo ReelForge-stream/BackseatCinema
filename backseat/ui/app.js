@@ -7,10 +7,14 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const mins = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.9 3.3 1.3-6.5L2.5 9.3l6.6-.8z"/></svg>';
+const SWAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
 
 let lib = null;
-let view = { name: 'home', tab: 'all', show: null };
+// kid: who's picking (a kid's id, or 'all' for everyone's shows). null until someone taps their star.
+let view = { name: 'home', tab: 'all', show: null, kid: null };
 let wasPlaying = false;
+let seenTurn = null; // the last "turn passes" the screen has shown
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -31,10 +35,126 @@ function toast(msg) {
 async function load() {
   try {
     lib = await api('/api/library');
+    if (seenTurn === null) seenTurn = lib.turn ? lib.turn.seq : 0;
   } catch (e) {
     toast(e.message);
   }
   render();
+}
+
+// ---------- kids ----------
+const kidsOn = () => lib && lib.kids && lib.kids.length >= 2;
+const kidById = (id) => (lib.kids || []).find((k) => k.id === id);
+const pickedBy = (t, kid) => (t.kids || []).includes(kid);
+function myTiles(kid) {
+  return [...lib.shows.map((s) => ({ kind: 'show', x: s })), ...lib.movies.map((m) => ({ kind: 'movie', x: m }))].filter((t) => pickedBy(t.x, kid));
+}
+function dots(item) {
+  if (!kidsOn()) return '';
+  const ks = lib.kids.filter((k) => pickedBy(item, k.id));
+  return ks.length ? `<span class="who-dots">${ks.map((k) => `<i style="background:${esc(k.color)}" title="${esc(k.name)}"></i>`).join('')}</span>` : '';
+}
+
+function header() {
+  const avatar = $('.avatar');
+  const sw = $('#switch');
+  const k = view.kid && view.kid !== 'all' ? kidById(view.kid) : null;
+  const t = lib && lib.turn;
+  if (view.name === 'who') {
+    $('h1').textContent = 'Who’s picking?';
+    $('#sub').textContent = 'Tap your star to see the shows you picked';
+    avatar.hidden = true;
+    sw.hidden = true;
+    return;
+  }
+  avatar.hidden = false;
+  avatar.style.background = k ? k.color : '';
+  $('h1').textContent = k ? `${k.name}’s shows` : kidsOn() ? 'Everyone’s shows' : 'Back Seat Cinema';
+  $('#sub').textContent =
+    view.name === 'show' ? 'Pick an episode' : k && t && t.enabled && t.up === k.id ? 'It’s your turn to pick' : 'Tap a show to start';
+  sw.hidden = !kidsOn();
+  sw.innerHTML = `${SWAP} ${k ? `Not ${esc(k.name)}?` : 'Who’s picking?'}`;
+}
+
+function renderWho() {
+  const t = lib.turn || {};
+  const n = lib.kids.length;
+  const total = lib.shows.length + lib.movies.length;
+  const cards = lib.kids
+    .map((k) => {
+      const mine = myTiles(k.id);
+      const up = t.enabled && t.up === k.id;
+      const thumbs = mine
+        .filter((x) => x.x.poster)
+        .slice(0, n > 2 ? 2 : 3)
+        .map((x) => `<img src="${esc(x.x.poster)}" alt="" loading="lazy">`)
+        .join('');
+      return `<button class="kid ${up ? 'up' : ''}" data-kid="${esc(k.id)}" style="--kc:${esc(k.color)}">
+        ${up ? '<span class="yt">Your turn!</span>' : ''}
+        <span class="star">${STAR}</span>
+        <span class="kn">${esc(k.name)}</span>
+        <span class="kc">${mine.length} ${mine.length === 1 ? 'show' : 'shows'} picked</span>
+        <span class="thumbs">${thumbs}</span>
+      </button>`;
+    })
+    .join('');
+  const stars = lib.kids
+    .slice(0, 3)
+    .map((k) => `<span class="star sm" style="--kc:${esc(k.color)}">${STAR}</span>`)
+    .join('');
+  main.innerHTML = `
+    <div class="who" style="grid-template-columns: repeat(${n}, minmax(0, 1fr)) minmax(0, 0.72fr)">
+      ${cards}
+      <button class="kid all" data-kid="all">
+        <span class="stars">${stars}</span>
+        <span class="kn">Everyone’s shows</span>
+        <span class="kc">${total} ${total === 1 ? 'show' : 'shows'}</span>
+        <span class="tip">Watching together? Pick from all of them.</span>
+      </button>
+    </div>`;
+}
+
+// ---------- the turn passes: a show played to the end ----------
+function showTurn(ended) {
+  const next = kidById(ended.next);
+  if (!next) return;
+  const by = kidById(ended.by);
+  document.querySelector('.sheet.turn')?.remove();
+  const el = document.createElement('div');
+  el.className = 'sheet turn';
+  el.setAttribute('role', 'dialog');
+  el.style.setProperty('--kc', next.color);
+  const ep = ended.nextEpisode;
+  el.innerHTML = `
+    <div class="tl">
+      <span class="star xl">${STAR}</span>
+      ${by ? `<span class="by"><span class="star xs" style="--kc:${esc(by.color)}">${STAR}</span>${esc(by.name)} picked ${esc(ended.title)}</span>` : ''}
+    </div>
+    <div class="tr">
+      <div class="kicker">${ended.episode ? `THAT ${esc(ended.title).toUpperCase()} EPISODE IS OVER` : `${esc(ended.title).toUpperCase()} IS OVER`}</div>
+      <h2>${esc(next.name)}, it’s your turn to pick!</h2>
+      <p>Turns swap after every episode or movie, so everybody gets a go.</p>
+      <button class="big" data-mine="1">${STAR} Pick my show</button>
+      ${ep ? `<button class="big2" data-together="${esc(ep.id)}">${PLAY} Watch ${esc(ep.show)} ${esc(ep.label)} together</button>` : ''}
+      <button class="link" data-who="1">Someone else is picking</button>
+    </div>`;
+  document.body.append(el);
+  el.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    if (b.dataset.mine) view = { name: 'home', tab: 'all', show: null, kid: next.id };
+    if (b.dataset.who) view = { ...view, name: 'who', show: null };
+    if (b.dataset.together) {
+      try {
+        await api('/api/play', { id: b.dataset.together, kid: null });
+        wasPlaying = true;
+      } catch (e) {
+        return toast(e.message);
+      }
+    }
+    el.remove();
+    render();
+  });
 }
 
 function art(poster, emoji = '🎬') {
@@ -45,27 +165,29 @@ function bar(p) {
 }
 
 function tiles() {
-  const shows = lib.shows.map((s) => ({ kind: 'show', key: 's' + s.id, s }));
-  const movies = lib.movies.map((m) => ({ kind: 'movie', key: 'm' + m.id, m }));
+  const mine = (x) => !view.kid || view.kid === 'all' || view.tab === 'everyone' || pickedBy(x, view.kid);
+  const shows = lib.shows.filter(mine).map((s) => ({ kind: 'show', key: 's' + s.id, s }));
+  const movies = lib.movies.filter(mine).map((m) => ({ kind: 'movie', key: 'm' + m.id, m }));
   let list = view.tab === 'shows' ? shows : view.tab === 'movies' ? movies : [...shows, ...movies];
-  if (view.tab === 'all') {
+  if (view.tab === 'all' || view.tab === 'everyone') {
     // Keep watching first, most recent first.
     const order = new Map(lib.keepWatching.map((k, i) => [(k.kind === 'show' ? 's' : 'm') + k.id, i]));
     list = [...list].sort((a, b) => (order.get(a.key) ?? 1e6) - (order.get(b.key) ?? 1e6) || 0);
   }
-  return list
+  const html = list
     .map((t) => {
       if (t.kind === 'show') {
         const s = t.s;
         const n = s.episodes.findIndex((e) => e.id === s.next);
         const e = s.episodes[n];
         const label = e && e.episode != null ? `Ep ${e.episode}` : `${s.episodes.length} episodes`;
-        return `<button class="tile" data-show="${esc(s.id)}"><div class="art">${art(s.poster, '📺')}${s.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(s.progress)}</div><div class="name">${esc(s.name)}</div><div class="meta">${esc(label)} · ${s.episodes.length} episodes</div></button>`;
+        return `<button class="tile" data-show="${esc(s.id)}"><div class="art">${art(s.poster, '📺')}${dots(s)}${s.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(s.progress)}</div><div class="name">${esc(s.name)}</div><div class="meta">${esc(label)} · ${s.episodes.length} episodes</div></button>`;
       }
       const m = t.m;
-      return `<button class="tile" data-play="${esc(m.id)}"><div class="art">${art(m.poster)}${m.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(m.progress)}</div><div class="name">${esc(m.title)}</div><div class="meta">Movie · ${mins(m.minutes)}${m.watched ? ' · ✓' : ''}</div></button>`;
+      return `<button class="tile" data-play="${esc(m.id)}"><div class="art">${art(m.poster)}${dots(m)}${m.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(m.progress)}</div><div class="name">${esc(m.title)}</div><div class="meta">Movie · ${mins(m.minutes)}${m.watched ? ' · ✓' : ''}</div></button>`;
     })
     .join('');
+  return list.length ? html : '';
 }
 
 function render() {
@@ -73,7 +195,10 @@ function render() {
     main.innerHTML = '';
     return;
   }
-  $('#sub').textContent = view.name === 'show' ? 'Pick an episode' : 'Tap a show to start';
+  if (!kidsOn()) view.kid = null;
+  else if (!view.kid || (view.kid !== 'all' && !kidById(view.kid))) view = { ...view, name: 'who', kid: null };
+  header();
+  if (view.name === 'who') return renderWho();
   if (view.name === 'show') return renderShow();
 
   const total = lib.shows.length + lib.movies.length;
@@ -81,17 +206,17 @@ function render() {
     main.innerHTML = `<div class="empty"><div><b>No shows yet 🚗</b>Pick shows at home on your Buddy (🚗 Road Trip).<br>They come into the car when it’s in the driveway.</div></div>`;
     return;
   }
-  const chips = [
-    ['all', 'All'],
-    ...(lib.shows.length ? [['shows', '📺 Shows']] : []),
-    ...(lib.movies.length ? [['movies', '🎬 Movies']] : []),
-  ];
+  const kid = view.kid && view.kid !== 'all' ? view.kid : null;
+  const chips = kid
+    ? [['all', `⭐ My picks · ${myTiles(kid).length}`], ['shows', '📺 Shows'], ['movies', '🎬 Movies'], ['everyone', `Everyone’s · ${total}`]]
+    : [['all', 'All'], ...(lib.shows.length ? [['shows', '📺 Shows']] : []), ...(lib.movies.length ? [['movies', '🎬 Movies']] : [])];
+  const grid = tiles();
   main.innerHTML = `
     <div class="chips">
       ${chips.map(([id, label]) => `<button class="chip ${view.tab === id ? 'on' : ''}" data-tab="${id}">${label}</button>`).join('')}
       ${lib.dvd ? '<button class="chip dvd" data-dvd="1">💿 Play the DVD</button>' : ''}
     </div>
-    <div class="scroll"><div class="grid">${tiles()}</div></div>`;
+    <div class="scroll">${grid ? `<div class="grid">${grid}</div>` : '<div class="empty small"><div>Nothing here yet. Try <b>Everyone’s</b>.</div></div>'}</div>`;
 }
 
 function renderShow() {
@@ -106,7 +231,7 @@ function renderShow() {
     <div class="show">
       <div class="poster"><div class="art">${art(s.poster, '📺')}</div></div>
       <div class="side">
-        <button class="back" data-home="1">${BACK} All shows</button>
+        <button class="back" data-home="1">${BACK} ${view.kid && view.kid !== 'all' ? 'My shows' : 'All shows'}</button>
         <h2>${esc(s.name)}</h2>
         <button class="big" data-play="${esc(next.id)}">${PLAY} ${s.progress > 0 ? 'Keep watching' : 'Play'} · ${esc(nextLabel)}</button>
         <div class="eps">
@@ -125,11 +250,19 @@ function renderShow() {
     </div>`;
 }
 
+$('#switch').addEventListener('click', () => {
+  view = { ...view, name: 'who', show: null };
+  render();
+});
+
 main.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
-  if (b.dataset.tab) {
-    view = { name: 'home', tab: b.dataset.tab, show: null };
+  if (b.dataset.kid) {
+    view = { name: 'home', tab: 'all', show: null, kid: b.dataset.kid };
+    render();
+  } else if (b.dataset.tab) {
+    view = { ...view, name: 'home', tab: b.dataset.tab, show: null };
     render();
   } else if (b.dataset.show) {
     view = { ...view, name: 'show', show: b.dataset.show };
@@ -139,7 +272,7 @@ main.addEventListener('click', async (ev) => {
     render();
   } else if (b.dataset.play) {
     try {
-      await api('/api/play', { id: b.dataset.play });
+      await api('/api/play', { id: b.dataset.play, kid: view.kid && view.kid !== 'all' ? view.kid : null });
       wasPlaying = true;
     } catch (e) {
       toast(e.message);
@@ -232,7 +365,7 @@ async function openAdmin() {
           <h3>🚗 Shows from ReelForge</h3>
           <div>${a.shows} ${a.shows === 1 ? "video" : "videos"} on the player (${gb(a.usedBytes)}).</div>
           <div class="muted">${lastText}</div>
-          <button class="btn" data-sync="1" ${a.syncing ? 'disabled' : ''}>${a.syncing ? 'Syncing…' : 'Sync now'}</button>
+          <div class="row"><button class="btn" data-sync="1" ${a.syncing ? 'disabled' : ''}>${a.syncing ? 'Syncing…' : 'Sync now'}</button><button class="btn2" data-turns="1" aria-pressed="${s.turns}">Take turns: ${s.turns ? 'On' : 'Off'}</button></div>
         </div>
         <div class="box">
           <h3>💾 Storage</h3>
@@ -257,6 +390,7 @@ async function openAdmin() {
     try {
       if (b.dataset.x) return close();
       if (b.dataset.hp) return openHeadphones(b.dataset.hp);
+      if (b.dataset.turns) a.settings = await api('/api/admin/settings', { turns: !a.settings.turns });
       if (b.dataset.vol) a.settings = await api('/api/admin/settings', { maxVolume: a.settings.maxVolume + Number(b.dataset.vol) });
       if (b.dataset.sync) {
         await api('/api/admin/sync', {});
@@ -273,7 +407,12 @@ async function openAdmin() {
 setInterval(async () => {
   try {
     const st = await api('/api/status');
-    if (wasPlaying && !st.playing) load();
+    const t = st.turn;
+    if (lib && t && t.enabled && t.ended && seenTurn !== null && t.ended.seq > seenTurn) {
+      seenTurn = t.ended.seq;
+      await load();
+      showTurn(t.ended);
+    } else if (wasPlaying && !st.playing) load();
     wasPlaying = st.playing;
   } catch {
     /* server restarting */

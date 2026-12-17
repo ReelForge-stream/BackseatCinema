@@ -161,7 +161,7 @@ class HeadphoneEndpointTests(unittest.TestCase):
         status, a = self.call("/api/audio")
         self.assertEqual(status, 200)
         self.assertEqual(len(a["transmitters"]), 2)
-        self.assertEqual(a["settings"], {"audioDelayMs": -180, "maxVolume": 70})
+        self.assertEqual(a["settings"], {"audioDelayMs": -180, "maxVolume": 70, "turns": True})
         self.assertEqual(self.call("/api/admin")[1]["audio"]["combined"], True)
 
     def test_test_restart_and_reboot(self):

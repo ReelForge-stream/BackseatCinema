@@ -34,7 +34,7 @@ MIN_RESUME = 30.0
 class Settings:
     """What a grown-up changes on the grown-ups screen: lip sync and the volume cap. Kept in the media folder."""
 
-    DEFAULTS = {"audioDelayMs": -180, "maxVolume": 70}
+    DEFAULTS = {"audioDelayMs": -180, "maxVolume": 70, "turns": True}
 
     def __init__(self, path: Path):
         self.path = path
@@ -49,6 +49,8 @@ class Settings:
             out["audioDelayMs"] = int(max(-1000, min(1000, data["audioDelayMs"])))
         if isinstance(data.get("maxVolume"), (int, float)):
             out["maxVolume"] = int(max(10, min(100, data["maxVolume"])))
+        if isinstance(data.get("turns"), bool):
+            out["turns"] = data["turns"]
         return out
 
     def update(self, changes: dict) -> dict:
@@ -165,7 +167,7 @@ class Mpv:
 class Player:
     """One mpv at a time. `launch` is swappable for tests."""
 
-    def __init__(self, cfg: Config, settings: Settings, progress: Progress, runtime_dir: Path, launch=None, poll_seconds: float = 3.0):
+    def __init__(self, cfg: Config, settings: Settings, progress: Progress, runtime_dir: Path, launch=None, poll_seconds: float = 3.0, on_end=None):
         self.cfg = cfg
         self.settings = settings
         self.progress = progress
@@ -175,6 +177,9 @@ class Player:
         self._proc = None
         self._title: str | None = None
         self._lock = threading.Lock()
+        self._stopped: set[int] = set()  # mpvs we stopped ourselves (✕, or something else started)
+        # on_end(item_id, finished): finished is True when the show played to its end.
+        self.on_end = on_end
 
     @property
     def playing(self) -> bool:
@@ -193,6 +198,7 @@ class Player:
         with self._lock:
             p = self._proc
         if p and p.poll() is None:
+            self._stopped.add(id(p))
             Mpv(self.sock).set("pause", True)  # one last progress save sees a still frame
             time.sleep(0.2)
             p.terminate()
@@ -237,6 +243,18 @@ class Player:
             self.progress.save(*last)
         if last:
             self.progress.save(*last)
+        if last and self.on_end:
+            finished = id(proc) not in self._stopped and played_to_end(last[1], last[2], self.poll_seconds)
+            self._stopped.discard(id(proc))
+            try:
+                self.on_end(last[0], finished)
+            except Exception:  # never take the player down over it
+                log.exception("on_end failed")
+
+
+def played_to_end(pos: float, dur: float, poll_seconds: float = 3.0) -> bool:
+    """mpv quit by itself and the last position seen was at the end (✕ in the player quits early)."""
+    return dur > 0 and (pos >= dur * 0.92 or dur - pos <= poll_seconds + 5)
 
 
 def cap_volume(cfg: Config, percent: int) -> None:

@@ -236,6 +236,10 @@ def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, che
     lib = Library(cfg.media_dir)
     manifest = server.manifest()
     wanted = {norm_id(i["itemId"]): i for i in manifest.get("items", [])}
+    if "kids" in manifest:  # names and colours for "Who's picking?" (ReelForge 1.1.4 and newer)
+        from .kids import Kids
+
+        Kids(lib.root / "kids.json").save(manifest["kids"])
     result.pending_on_server = int(manifest.get("pending", 0))
     entries = lib.entries()
 
