@@ -24,6 +24,13 @@ class Config:
     # Never fill the drive past this much free space.
     min_free_gb: float = 5.0
     timeout_seconds: float = 30.0
+    # Player: mpv's hardware decoding (the Pi 5 decodes HEVC in hardware), the headphones sink setup.sh makes
+    # (both Bluetooth transmitters), and the DVD drive.
+    hwdec: str = "auto-safe"
+    audio_device: str = "pipewire/backseat_headphones"
+    dvd_device: str = "/dev/sr0"
+    # The show picker's local web server (only the Pi's own browser uses it).
+    web_port: int = 8770
 
 
 def load(path: Path = DEFAULT_PATH) -> Config:
@@ -33,6 +40,7 @@ def load(path: Path = DEFAULT_PATH) -> Config:
     rf = raw.get("reelforge", {})
     player = raw.get("player", {})
     sync = raw.get("sync", {})
+    playback = raw.get("playback", {})
 
     url = str(rf.get("url", "")).rstrip("/")
     if not url.startswith(("http://", "https://")):
@@ -53,4 +61,8 @@ def load(path: Path = DEFAULT_PATH) -> Config:
         home_ssids=[str(s) for s in sync.get("home_ssids", [])],
         min_free_gb=float(sync.get("min_free_gb", 5.0)),
         timeout_seconds=float(sync.get("timeout_seconds", 30.0)),
+        hwdec=str(playback.get("hwdec", "auto-safe")),
+        audio_device=str(playback.get("audio_device", "pipewire/backseat_headphones")),
+        dvd_device=str(playback.get("dvd_device", "/dev/sr0")),
+        web_port=int(playback.get("web_port", 8770)),
     )

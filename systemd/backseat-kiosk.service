@@ -1,0 +1,27 @@
+[Unit]
+Description=Backseat Cinema: the show picker on the screen (cage + Chromium), with mpv on top while playing
+After=systemd-user-sessions.service network.target sound.target
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+Type=simple
+User=backseat
+WorkingDirectory=/opt/backseat
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+# -d: no client-side decorations; -s: allow switching VTs (Ctrl+Alt+F2 for a console when a keyboard is plugged in).
+ExecStart=/usr/bin/cage -d -s -- /opt/backseat/bin/backseat-session
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

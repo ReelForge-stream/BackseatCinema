@@ -1,9 +1,9 @@
-# Backseat Cinema settings. install.sh copies this to /etc/backseat/backseat.toml.
+# Backseat Cinema settings. setup.sh copies this to /etc/backseat/backseat.toml.
 
 [reelforge]
 # Your ReelForge server, as the Pi can reach it (home network address or NetBird name). Port 8096.
 url = "http://reelforge.example:8096"
-# A ReelForge API key (Server settings → API Keys → "Backseat Cinema"). install.sh writes it to this file.
+# A ReelForge API key (Server settings → API Keys → "Backseat Cinema"). setup.sh writes it to this file.
 api_key_file = "/etc/backseat/reelforge.key"
 
 [player]
@@ -17,3 +17,11 @@ media_dir = "/srv/backseat/media"
 home_ssids = []
 # Always leave this much free space on the drive.
 min_free_gb = 5
+
+[playback]
+# mpv hardware decoding. The Pi 5 decodes HEVC in hardware; try "drm" if "auto-safe" stutters.
+hwdec = "auto-safe"
+# Sound goes to every Bluetooth transmitter at once (setup.sh makes this). "auto" = the Pi's default output.
+audio_device = "pipewire/backseat_headphones"
+dvd_device = "/dev/sr0"
+web_port = 8770
