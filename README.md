@@ -14,14 +14,17 @@ FamilyHub buddy screens ──picks──▶ ReelForge (Car Trip) ──720p HEV
 
 | Part | State |
 |---|---|
-| Car Trip sync (download picks, resume, SHA-256 check, delete unpicked, report back) | ✅ this release |
-| Installer (`install.sh`) and systemd timer | ✅ this release |
-| ReelForge Car Trip API | ✅ ReelForge `car-trip` branch |
-| Show picker (full-screen touch UI, kiosk via `cage` + Chromium) | next |
-| Player (mpv, hardware HEVC, one PipeWire output to both Bluetooth transmitters, lip-sync offset) | next |
-| DVD playback (mpv + libdvdnav) | next |
+| Car Trip sync (download picks, resume, SHA-256 check, delete unpicked, report back) | ✅ |
+| Show picker (full-screen touch UI, kiosk via `cage` + Chromium, keep watching, next episode) | ✅ this release |
+| Player (mpv with big touch controls, hardware HEVC, one PipeWire output to both Bluetooth transmitters, lip-sync offset, volume cap) | ✅ this release |
+| DVD playback (mpv + libdvdnav; libdvdcss optional) | ✅ this release |
+| One-command setup and update (`setup.sh`, `backseat-update`) | ✅ this release |
+| ReelForge Car Trip API | ✅ ReelForge 1.1.3 |
+| FamilyHub "Road Trip" page for the kids' buddy screens | ✅ FamilyHub |
 | Read-only system partition, so switching the car off can't corrupt anything | next |
-| FamilyHub "Road Trip" page for the kids' buddy screens | next (FamilyHub repo) |
+
+Everything here is tested against fakes (no Pi needed); the first run on real hardware is the real test, so check the
+screen, the sound on every headphone and a DVD before the first long drive.
 
 ## How the sync works
 
@@ -41,21 +44,43 @@ so two kids need roughly 25 GB of the 512 GB drive.
 
 ## Install
 
-On the Pi, with 64-bit Raspberry Pi OS on the NVMe drive:
+On the Pi, with 64-bit Raspberry Pi OS (Bookworm or newer, Lite is fine) on the NVMe drive:
 
 1. In ReelForge: **Server settings → API Keys → +**, and name it `Backseat Cinema`.
 2. On the Pi:
    ```bash
+   sudo apt install -y git
    git clone https://github.com/ReelForge-stream/BackseatCinema.git
-   cd BackseatCinema && sudo ./install.sh
+   cd BackseatCinema && sudo ./setup.sh
    ```
-   It asks for the ReelForge address, your home Wi-Fi name and the API key. The key is stored in `/etc/backseat/reelforge.key`, readable only by the player.
-3. Check it: `sudo systemctl start backseat-sync && journalctl -u backseat-sync -f`
+   The first time it asks for ReelForge's address on your home network (for example `http://192.168.1.20:8096`, so downloads
+   don't go out to the internet and back), your home Wi-Fi name, and the API key (typed hidden, stored in
+   `/etc/backseat/reelforge.key`, readable only by the player). Then the screen switches to the show picker.
+3. Pair two headphones to each Bluetooth transmitter (with their own pair buttons) and plug both transmitters into the Pi.
 
-Run `install.sh` again to update. Settings and downloaded shows are kept.
+**Update:** `sudo backseat-update` (a `git pull`, then setup again). Settings and downloaded shows are kept.
 
-**Away from home?** Put the Pi on your NetBird network ([install](https://docs.netbird.io/how-to/installation)) and use the NetBird name as the
-ReelForge address. With `home_ssids` empty it then syncs over any connection (`sudo -u backseat python3 -m backseat --config /etc/backseat/backseat.toml --any-network` does a one-off).
+Setup options: `--dvd-css` also installs libdvdcss, which most store-bought DVDs need (whether that's legal depends on where you
+live); `--no-kiosk` leaves the screen alone, for trying the sync on a Pi you use for other things.
+
+What setup does: installs the packages (mpv, cage, Chromium, PipeWire), makes a `backseat` user with no password, copies the
+app to `/opt/backseat`, sets up the sound and the player, turns off any desktop sign-in screen, and starts
+`backseat-kiosk` (the screen) and `backseat-sync.timer`.
+
+## On the screen
+
+- **Picking:** tap a show or movie. A show opens its episodes with one big button: *Play* or *Keep watching · Episode N*.
+  Episodes play on into the next one.
+- **Watching:** tap the picture to pause; the ✕ at the top goes back to the picker. Shows resume where they stopped.
+- **DVD:** put a disc in the USB drive and a *Play the DVD* button appears.
+- **Grown-ups:** hold the 🔒 for 3 seconds: lip sync (Bluetooth headphones lag; about −180 ms is typical), the loudest the
+  headphones can go, *Sync now* and storage.
+
+Logs: `journalctl -u backseat-kiosk -f` (screen and player) and `journalctl -u backseat-sync -f`.
+With a keyboard plugged in, Ctrl+Alt+F2 gives a console.
+
+**Sound:** setup adds a PipeWire output called `backseat_headphones` that plays to every USB audio device at once (the two
+transmitters). If a headphone is silent, check `wpctl status` shows both transmitters under *Sinks*.
 
 ## Settings
 
@@ -69,6 +94,12 @@ ReelForge address. With `home_ssids` empty it then syncs over any connection (`s
 | `player.media_dir` | `/srv/backseat/media` | Where shows go |
 | `sync.home_ssids` | `[]` | Only sync on these Wi-Fi networks. Empty: any network |
 | `sync.min_free_gb` | `5` | Space always left free |
+| `playback.hwdec` | `auto-safe` | mpv hardware decoding |
+| `playback.audio_device` | `pipewire/backseat_headphones` | Where the sound goes |
+| `playback.dvd_device` | `/dev/sr0` | The DVD drive |
+| `playback.web_port` | `8770` | The show picker's port (on the Pi only) |
+
+Lip sync and the volume cap are set on the screen (grown-ups) and kept in `/srv/backseat/media/settings.json`.
 
 ## Development
 

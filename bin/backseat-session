@@ -1,0 +1,21 @@
+#!/bin/sh
+# The kiosk session, run by cage (systemd: backseat-kiosk.service) as the backseat user.
+# Starts the show picker's server, waits for it, then opens it full screen. mpv, started by the
+# server, inherits this session's screen (WAYLAND_DISPLAY) and sound (PipeWire), so it opens on top.
+CONFIG=/etc/backseat/backseat.toml
+PORT=$(sed -n 's/^web_port *= *\([0-9]*\).*/\1/p' "$CONFIG" | head -n 1)
+PORT=${PORT:-8770}
+
+cd /opt/backseat || exit 1
+python3 -m backseat.web --config "$CONFIG" &
+
+i=0
+while [ $i -lt 50 ] && ! python3 -c "import socket,sys; socket.create_connection(('127.0.0.1', $PORT), 0.5)" 2>/dev/null; do
+  i=$((i + 1)); sleep 0.2
+done
+
+BROWSER=$(command -v chromium || command -v chromium-browser)
+exec "$BROWSER" --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run \
+  --disable-session-crashed-bubble --hide-crash-restore-bubble --disable-features=Translate,TouchpadOverscrollHistoryNavigation \
+  --overscroll-history-navigation=0 --disable-pinch --check-for-update-interval=31536000 --password-store=basic \
+  --user-data-dir="$HOME/.config/backseat-browser" "http://127.0.0.1:$PORT/"

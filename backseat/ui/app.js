@@ -1,0 +1,277 @@
+// Back Seat Cinema: the show picker. Talks to the local server (backseat/web.py); mpv plays on top of it.
+'use strict';
+
+const $ = (s) => document.querySelector(s);
+const main = $('#main');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const mins = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>';
+const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+
+let lib = null;
+let view = { name: 'home', tab: 'all', show: null };
+let wasPlaying = false;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 3500);
+}
+
+async function load() {
+  try {
+    lib = await api('/api/library');
+  } catch (e) {
+    toast(e.message);
+  }
+  render();
+}
+
+function art(poster, emoji = '🎬') {
+  return poster ? `<img src="${esc(poster)}" alt="" loading="lazy">` : emoji;
+}
+function bar(p) {
+  return p > 0 ? `<div class="bar"><span style="width:${Math.round(p * 100)}%"></span></div>` : '';
+}
+
+function tiles() {
+  const shows = lib.shows.map((s) => ({ kind: 'show', key: 's' + s.id, s }));
+  const movies = lib.movies.map((m) => ({ kind: 'movie', key: 'm' + m.id, m }));
+  let list = view.tab === 'shows' ? shows : view.tab === 'movies' ? movies : [...shows, ...movies];
+  if (view.tab === 'all') {
+    // Keep watching first, most recent first.
+    const order = new Map(lib.keepWatching.map((k, i) => [(k.kind === 'show' ? 's' : 'm') + k.id, i]));
+    list = [...list].sort((a, b) => (order.get(a.key) ?? 1e6) - (order.get(b.key) ?? 1e6) || 0);
+  }
+  return list
+    .map((t) => {
+      if (t.kind === 'show') {
+        const s = t.s;
+        const n = s.episodes.findIndex((e) => e.id === s.next);
+        const e = s.episodes[n];
+        const label = e && e.episode != null ? `Ep ${e.episode}` : `${s.episodes.length} episodes`;
+        return `<button class="tile" data-show="${esc(s.id)}"><div class="art">${art(s.poster, '📺')}${s.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(s.progress)}</div><div class="name">${esc(s.name)}</div><div class="meta">${esc(label)} · ${s.episodes.length} episodes</div></button>`;
+      }
+      const m = t.m;
+      return `<button class="tile" data-play="${esc(m.id)}"><div class="art">${art(m.poster)}${m.progress > 0 ? '<span class="badge">Keep watching</span>' : ''}${bar(m.progress)}</div><div class="name">${esc(m.title)}</div><div class="meta">Movie · ${mins(m.minutes)}${m.watched ? ' · ✓' : ''}</div></button>`;
+    })
+    .join('');
+}
+
+function render() {
+  if (!lib) {
+    main.innerHTML = '';
+    return;
+  }
+  $('#sub').textContent = view.name === 'show' ? 'Pick an episode' : 'Tap a show to start';
+  if (view.name === 'show') return renderShow();
+
+  const total = lib.shows.length + lib.movies.length;
+  if (!total && !lib.dvd) {
+    main.innerHTML = `<div class="empty"><div><b>No shows yet 🚗</b>Pick shows at home on your Buddy (🚗 Road Trip).<br>They come into the car when it’s in the driveway.</div></div>`;
+    return;
+  }
+  const chips = [
+    ['all', 'All'],
+    ...(lib.shows.length ? [['shows', '📺 Shows']] : []),
+    ...(lib.movies.length ? [['movies', '🎬 Movies']] : []),
+  ];
+  main.innerHTML = `
+    <div class="chips">
+      ${chips.map(([id, label]) => `<button class="chip ${view.tab === id ? 'on' : ''}" data-tab="${id}">${label}</button>`).join('')}
+      ${lib.dvd ? '<button class="chip dvd" data-dvd="1">💿 Play the DVD</button>' : ''}
+    </div>
+    <div class="scroll"><div class="grid">${tiles()}</div></div>`;
+}
+
+function renderShow() {
+  const s = lib.shows.find((x) => x.id === view.show);
+  if (!s) {
+    view = { ...view, name: 'home' };
+    return render();
+  }
+  const next = s.episodes.find((e) => e.id === s.next) || s.episodes[0];
+  const nextLabel = next.episode != null ? `Episode ${next.episode}` : next.title;
+  main.innerHTML = `
+    <div class="show">
+      <div class="poster"><div class="art">${art(s.poster, '📺')}</div></div>
+      <div class="side">
+        <button class="back" data-home="1">${BACK} All shows</button>
+        <h2>${esc(s.name)}</h2>
+        <button class="big" data-play="${esc(next.id)}">${PLAY} ${s.progress > 0 ? 'Keep watching' : 'Play'} · ${esc(nextLabel)}</button>
+        <div class="eps">
+          ${s.episodes
+            .map(
+              (e) => `<button class="ep ${e.id === next.id ? 'next' : ''}" data-play="${esc(e.id)}">
+                <span class="num">${e.episode ?? '•'}</span>
+                <span class="t">${esc(e.title)}</span>
+                <span class="m">${mins(e.minutes)}</span>
+                <span class="tick">${e.watched ? '✓' : ''}</span>
+              </button>`,
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>`;
+}
+
+main.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tab) {
+    view = { name: 'home', tab: b.dataset.tab, show: null };
+    render();
+  } else if (b.dataset.show) {
+    view = { ...view, name: 'show', show: b.dataset.show };
+    render();
+  } else if (b.dataset.home) {
+    view = { ...view, name: 'home', show: null };
+    render();
+  } else if (b.dataset.play) {
+    try {
+      await api('/api/play', { id: b.dataset.play });
+      wasPlaying = true;
+    } catch (e) {
+      toast(e.message);
+    }
+  } else if (b.dataset.dvd) {
+    try {
+      await api('/api/play-dvd', {});
+      wasPlaying = true;
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+});
+
+// ---------- Grown-ups: hold the lock for 3 seconds ----------
+const lock = $('#lock');
+let holdTimer;
+const startHold = () => {
+  lock.classList.add('holding');
+  holdTimer = setTimeout(() => {
+    lock.classList.remove('holding');
+    openAdmin();
+  }, 3000);
+};
+const endHold = () => {
+  lock.classList.remove('holding');
+  clearTimeout(holdTimer);
+};
+lock.addEventListener('pointerdown', startHold);
+['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => lock.addEventListener(t, endHold));
+
+const gb = (n) => `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)} GB`;
+function ago(t) {
+  const s = Date.now() / 1000 - t;
+  if (s < 90) return 'just now';
+  if (s < 5400) return `${Math.round(s / 60)} minutes ago`;
+  if (s < 129600) return `${Math.round(s / 3600)} hours ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+
+async function openAdmin() {
+  let a;
+  try {
+    a = await api('/api/admin');
+  } catch (e) {
+    return toast(e.message);
+  }
+  const el = document.createElement('div');
+  el.className = 'sheet';
+  el.setAttribute('role', 'dialog');
+  document.body.append(el);
+  let poll;
+  const close = () => {
+    clearInterval(poll);
+    el.remove();
+    load();
+  };
+  const draw = () => {
+    const s = a.settings;
+    const last = a.lastSync;
+    const lastText = !last
+      ? 'Hasn’t synced yet.'
+      : last.ok === false && last.error
+        ? `Last try ${ago(last.at)}: ${esc(last.error)}`
+        : `Last sync ${ago(last.at)}: ${last.downloaded.length} new, ${last.deleted.length} removed${last.failed.length ? `, ${last.failed.length} failed` : ''}${last.pendingOnServer ? `, ${last.pendingOnServer} still getting ready in ReelForge` : ''}.`;
+    const used = a.totalBytes - a.freeBytes;
+    el.innerHTML = `
+      <div class="head"><h2>Grown-ups</h2><button class="close" data-x="1" aria-label="Close">✕</button></div>
+      <div class="cards">
+        <div class="box">
+          <h3>🎧 Lip sync</h3>
+          <div class="muted">If voices come before or after lips move, nudge this. Bluetooth headphones usually need about −180 ms.</div>
+          <div class="row"><button class="step" data-delay="-20">−</button><span class="val">${s.audioDelayMs} ms</span><button class="step" data-delay="20">+</button></div>
+        </div>
+        <div class="box">
+          <h3>🔊 Loudest allowed</h3>
+          <div class="muted">The most the headphones get, whatever the kids pick on screen.</div>
+          <div class="row"><button class="step" data-vol="-5">−</button><span class="val">${s.maxVolume}%</span><button class="step" data-vol="5">+</button></div>
+        </div>
+        <div class="box">
+          <h3>🚗 Shows from ReelForge</h3>
+          <div>${a.shows} ${a.shows === 1 ? "video" : "videos"} on the player (${gb(a.usedBytes)}).</div>
+          <div class="muted">${lastText}</div>
+          <button class="btn" data-sync="1" ${a.syncing ? 'disabled' : ''}>${a.syncing ? 'Syncing…' : 'Sync now'}</button>
+        </div>
+        <div class="box">
+          <h3>💾 Storage</h3>
+          <div class="meter"><span style="width:${Math.round((used / a.totalBytes) * 100)}%"></span></div>
+          <div class="muted">${gb(a.freeBytes)} free of ${gb(a.totalBytes)}. Player “${esc(a.name)}”, version ${esc(a.version)}.</div>
+        </div>
+      </div>`;
+  };
+  draw();
+  const refresh = async () => {
+    try {
+      a = await api('/api/admin');
+      draw();
+    } catch {
+      /* keep what's shown */
+    }
+  };
+  poll = setInterval(refresh, 3000);
+  el.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    try {
+      if (b.dataset.x) return close();
+      if (b.dataset.delay) a.settings = await api('/api/admin/settings', { audioDelayMs: a.settings.audioDelayMs + Number(b.dataset.delay) });
+      if (b.dataset.vol) a.settings = await api('/api/admin/settings', { maxVolume: a.settings.maxVolume + Number(b.dataset.vol) });
+      if (b.dataset.sync) {
+        await api('/api/admin/sync', {});
+        a.syncing = true;
+      }
+      draw();
+    } catch (e) {
+      toast(e.message);
+    }
+  });
+}
+
+// ---------- Keep up to date: back from a show, new downloads, a DVD going in ----------
+setInterval(async () => {
+  try {
+    const st = await api('/api/status');
+    if (wasPlaying && !st.playing) load();
+    wasPlaying = st.playing;
+  } catch {
+    /* server restarting */
+  }
+}, 2000);
+setInterval(() => {
+  if (!wasPlaying) load();
+}, 30000);
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+load();

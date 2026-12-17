@@ -45,6 +45,8 @@ class Result:
     failed: list[str] = field(default_factory=list)
     skipped_for_space: list[str] = field(default_factory=list)
     pending_on_server: int = 0
+    # Not on home Wi-Fi, so nothing was asked of ReelForge.
+    away: bool = False
 
 
 def camel(o):
@@ -227,6 +229,7 @@ def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, che
         net = ssid if ssid is not None else current_ssid()
         if net not in cfg.home_ssids:
             log.info("not on home Wi-Fi (%s); skipping", net or "no Wi-Fi")
+            result.away = True
             return result
 
     server = server or Server(cfg)
@@ -283,6 +286,36 @@ def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, che
     return result
 
 
+class Busy(Exception):
+    """Another sync (the timer, or Sync now on the grown-ups screen) is already running."""
+
+
+def run_locked(cfg: Config, check_ssid: bool = True, server: Server | None = None) -> Result | None:
+    """One sync at a time, whoever starts it. Records how it went in sync-status.json for the grown-ups screen.
+    Returns None when it didn't run (not on home Wi-Fi is a run; ReelForge not answering is recorded and re-raised)."""
+    import time
+
+    cfg.media_dir.mkdir(parents=True, exist_ok=True)
+    status = cfg.media_dir / "sync-status.json"
+    with open(cfg.media_dir / ".sync.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Busy() from None
+        try:
+            r = sync(cfg, server=server, check_ssid=check_ssid)
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+            write_json(status, {"at": time.time(), "ok": False, "error": f"ReelForge not reachable: {e}"})
+            raise
+        if r.away:
+            return r  # keep the last real sync's status on screen
+        write_json(status, {
+            "at": time.time(), "ok": not r.failed, "downloaded": r.downloaded, "deleted": r.deleted,
+            "failed": r.failed, "skippedForSpace": r.skipped_for_space, "pendingOnServer": r.pending_on_server,
+        })
+        return r
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="backseat-sync", description="Download the kids' Car Trip picks from ReelForge.")
     p.add_argument("--config", type=Path, default=None, help="settings file (default /etc/backseat/backseat.toml)")
@@ -291,19 +324,14 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
 
     cfg = load(args.config) if args.config else load()
-    lock_path = cfg.media_dir / ".sync.lock"
-    cfg.media_dir.mkdir(parents=True, exist_ok=True)
-    with open(lock_path, "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            log.info("another sync is running")
-            return 0
-        try:
-            r = sync(cfg, check_ssid=not args.any_network)
-        except (urllib.error.URLError, OSError) as e:
-            log.info("ReelForge not reachable (%s); will try again later", e)
-            return 0
+    try:
+        r = run_locked(cfg, check_ssid=not args.any_network)
+    except Busy:
+        log.info("another sync is running")
+        return 0
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        log.info("ReelForge not reachable (%s); will try again later", e)
+        return 0
     log.info("done: %d downloaded, %d removed, %d failed, %d waiting for space, %d still converting on the server",
              len(r.downloaded), len(r.deleted), len(r.failed), len(r.skipped_for_space), r.pending_on_server)
     return 1 if r.failed else 0
