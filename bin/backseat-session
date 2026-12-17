@@ -9,6 +9,18 @@ PORT=${PORT:-8770}
 cd /opt/backseat || exit 1
 python3 -m backseat.web --config "$CONFIG" &
 
+# Sound from the picker itself (the lip-sync check's beep) goes to every headphone, like the shows.
+(
+  n=0
+  while [ $n -lt 30 ]; do
+    if pactl list short sinks 2>/dev/null | grep -q "backseat_headphones"; then
+      pactl set-default-sink backseat_headphones
+      break
+    fi
+    n=$((n + 1)); sleep 1
+  done
+) &
+
 i=0
 while [ $i -lt 50 ] && ! python3 -c "import socket,sys; socket.create_connection(('127.0.0.1', $PORT), 0.5)" 2>/dev/null; do
   i=$((i + 1)); sleep 0.2
@@ -17,5 +29,5 @@ done
 BROWSER=$(command -v chromium || command -v chromium-browser)
 exec "$BROWSER" --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run \
   --disable-session-crashed-bubble --hide-crash-restore-bubble --disable-features=Translate,TouchpadOverscrollHistoryNavigation \
-  --overscroll-history-navigation=0 --disable-pinch --check-for-update-interval=31536000 --password-store=basic \
+  --overscroll-history-navigation=0 --disable-pinch --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000 --password-store=basic \
   --user-data-dir="$HOME/.config/backseat-browser" "http://127.0.0.1:$PORT/"

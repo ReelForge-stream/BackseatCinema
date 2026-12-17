@@ -9,6 +9,10 @@
   GET  /api/admin             grown-ups: settings, storage, last sync
   POST /api/admin/settings    {audioDelayMs, maxVolume}
   POST /api/admin/sync        sync with ReelForge now (any network)
+  GET  /api/audio             headphones: the transmitters, is the all-headphones output there
+  POST /api/audio/test {id}   play a chime on one transmitter ("A", "B")
+  POST /api/audio/restart     restart the sound system
+  POST /api/system/reboot     restart the Pi
   GET  /posters/<id>.jpg      a poster
 
 Run by the kiosk session (bin/backseat-session) so mpv opens on the same screen.
@@ -30,6 +34,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import __version__
+from .audio import Audio, reboot
 from .config import Config, load
 from .player import MIN_RESUME, Player, Progress, Settings, dvd_inserted
 from .sync import Busy, Library, run_locked
@@ -45,7 +50,7 @@ def _sort_key(e: dict):
 
 
 class App:
-    def __init__(self, cfg: Config, player: Player | None = None, dvd=dvd_inserted):
+    def __init__(self, cfg: Config, player: Player | None = None, dvd=dvd_inserted, audio: Audio | None = None, reboot=reboot):
         self.cfg = cfg
         self.lib = Library(cfg.media_dir)
         self.settings = Settings(cfg.media_dir / "settings.json")
@@ -53,6 +58,8 @@ class App:
         runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or cfg.media_dir)
         self.player = player or Player(cfg, self.settings, self.progress, runtime)
         self.dvd = dvd
+        self.audio = audio or Audio(cfg, runtime)
+        self.reboot = reboot
         self._sync_thread: threading.Thread | None = None
 
     # ---------- the library, as the picker shows it ----------
@@ -149,7 +156,15 @@ class App:
             "totalBytes": usage.total,
             "lastSync": last,
             "syncing": bool(self._sync_thread and self._sync_thread.is_alive()),
+            "audio": self.audio.status(),
         }
+
+    # ---------- headphones ----------
+    def audio_status(self) -> dict:
+        return {**self.audio.status(), "settings": self.settings.get()}
+
+    def restart_sound(self) -> dict:
+        return self.audio.restart(self.settings.get()["maxVolume"])
 
     def sync_now(self) -> bool:
         if self._sync_thread and self._sync_thread.is_alive():
@@ -211,6 +226,8 @@ def make_handler(app: App):
                     return self.send_json(app.player.status())
                 if path == "/api/admin":
                     return self.send_json(app.admin())
+                if path == "/api/audio":
+                    return self.send_json(app.audio_status())
                 m = re.fullmatch(r"/posters/([0-9a-f]{32})\.jpg", path)
                 if m:
                     p = app.lib.poster(m.group(1))
@@ -253,11 +270,20 @@ def make_handler(app: App):
                     return self.send_json(s)
                 if path == "/api/admin/sync":
                     return self.send_json({"started": app.sync_now()})
+                if path == "/api/audio/test":
+                    return self.send_json(app.audio.test(str(b.get("id", ""))[:2].upper()))
+                if path == "/api/audio/restart":
+                    return self.send_json(app.restart_sound())
+                if path == "/api/system/reboot":
+                    app.reboot()
+                    return self.send_json({"restarting": True})
                 self.send_json({"error": "not found"}, 404)
             except LookupError as e:
                 self.send_json({"error": str(e)}, 404)
             except ValueError as e:
                 self.send_json({"error": f"bad request: {e}"}, 400)
+            except RuntimeError as e:
+                self.send_json({"error": str(e)}, 503)
             except (BrokenPipeError, ConnectionResetError):
                 pass
 

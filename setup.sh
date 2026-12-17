@@ -48,7 +48,7 @@ apt-get update -qq
 BROWSER_PKG=chromium
 apt-cache show chromium >/dev/null 2>&1 || BROWSER_PKG=chromium-browser
 apt-get install -y -qq \
-  python3 wireless-tools udev unzip curl \
+  python3 wireless-tools udev unzip curl sudo \
   mpv cage "$BROWSER_PKG" fonts-noto-color-emoji \
   pipewire pipewire-pulse wireplumber pulseaudio-utils >/dev/null
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
@@ -165,6 +165,13 @@ if [[ ! -d "$MPV_DIR/scripts/uosc" ]]; then
   chown "$USER_NAME:$USER_NAME" "$MPV_DIR/script-opts/osc.conf"
 fi
 
+# ---------- Restart button ----------
+# The headphones screen's "Restart Pi" button: the backseat user may run exactly this one command as root.
+SUDOERS=/etc/sudoers.d/backseat
+printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl reboot\n' "$USER_NAME" > "$SUDOERS.tmp"
+chmod 440 "$SUDOERS.tmp"
+if visudo -cf "$SUDOERS.tmp" >/dev/null; then mv "$SUDOERS.tmp" "$SUDOERS"; else rm -f "$SUDOERS.tmp"; warn "Couldn't add the Restart Pi permission."; fi
+
 # ---------- Services ----------
 say "Installing services"
 install -m 644 "$SRC/systemd/backseat-sync.service" "$SRC/systemd/backseat-sync.timer" /etc/systemd/system/
@@ -189,9 +196,9 @@ say "Done"
 cat <<EOF
 Backseat Cinema is installed.
   The screen:        the show picker starts at boot. Hold the 🔒 for 3 seconds for the grown-ups screen
-                     (lip sync, loudest volume, Sync now).
-  Headphones:        pair two headphones to each Bluetooth transmitter (their own pair buttons), then plug
-                     the transmitters into the Pi. Sound goes to all of them.
+                     (headphones, lip sync, loudest volume, Sync now).
+  Headphones:        plug both Bluetooth transmitters into the black USB ports, then Grown-ups → Set up
+                     headphones walks you through pairing and testing each one. Sound goes to all of them.
   Shows:             synced from ReelForge every 2 minutes on home Wi-Fi.
                      Log: journalctl -u backseat-sync -f
   Screen log:        journalctl -u backseat-kiosk -f
