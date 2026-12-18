@@ -31,6 +31,7 @@ DVD_CSS=0
 KIOSK=1
 NETBIRD=ask
 DATA_DISK=""
+DATA_PARTITION='type=L'  # sfdisk script for the shows drive (tests/test_setup.py runs it on a disk image)
 READ_ONLY=""
 AFTER_UPDATE=0
 while [[ $# -gt 0 ]]; do
@@ -123,8 +124,11 @@ if [[ -n "$DATA_DISK" ]]; then
   read -rp "Everything on $DATA_DISK will be ERASED. Type ERASE to go on: " ok
   [[ "$ok" == "ERASE" ]] || { echo "Stopped; nothing changed."; exit 1; }
   systemctl stop backseat-kiosk.service backseat-sync.timer backseat-sync.service 2>/dev/null || true
+  # Old partitions' signatures first (a drive from a Windows PC has NTFS and EFI ones), then the drive's own.
+  for old in $(lsblk -lnpo NAME,TYPE "$DATA_DISK" | awk '$2 == "part" { print $1 }'); do wipefs -a "$old" >/dev/null 2>&1 || true; done
   wipefs -a "$DATA_DISK" >/dev/null
-  echo 'type=83' | sfdisk -q --label gpt "$DATA_DISK"
+  # One partition over the whole drive. GPT wants "L" (Linux filesystem); the old MBR code 83 is "Invalid argument".
+  echo "$DATA_PARTITION" | sfdisk -q --label gpt "$DATA_DISK"
   udevadm settle
   part="$(lsblk -lnpo NAME,TYPE "$DATA_DISK" | awk '$2 == "part" { print $1; exit }')"
   mkfs.ext4 -q -F -L backseat-data "$part"
