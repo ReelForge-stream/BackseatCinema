@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Backseat Cinema
+Description=Backseat Cinema boot animation: circuit traces, a hexagon play badge, HUD rings and a glitchy wordmark
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/backseat
+ScriptFile=/usr/share/plymouth/themes/backseat/backseat.script

@@ -1,0 +1,45 @@
+// Backseat Cinema boot animation (Plymouth script theme).
+// intro-000..065 play once, then loop-000..047 repeat until the show picker takes over the screen.
+// The frames are made by tools/boot-logo/make_boot_logo.py: 960x540 on the app's navy, 30 frames a second.
+
+INTRO = 66;
+LOOP = 48;
+FPS = 30;
+REFRESH = 50;  // Plymouth calls the refresh function about 50 times a second
+
+Window.SetBackgroundTopColor(0.078, 0.086, 0.227);
+Window.SetBackgroundBottomColor(0.078, 0.086, 0.227);
+
+fun name(prefix, i) {
+  if (i < 10) return prefix + "-00" + i + ".png";
+  if (i < 100) return prefix + "-0" + i + ".png";
+  return prefix + "-" + i + ".png";
+}
+
+// Smaller screens get the frames scaled down to fit; bigger ones show them at their own size, centred.
+fun fit(img) {
+  sw = Window.GetWidth();
+  sh = Window.GetHeight();
+  if (img.GetWidth() > sw || img.GetHeight() > sh) {
+    s = Math.Min(sw / img.GetWidth(), sh / img.GetHeight());
+    return img.Scale(img.GetWidth() * s, img.GetHeight() * s);
+  }
+  return img;
+}
+
+for (i = 0; i < INTRO; i++) intro[i] = fit(Image(name("intro", i)));
+for (i = 0; i < LOOP; i++) loop[i] = fit(Image(name("loop", i)));
+
+sprite = Sprite(intro[0]);
+sprite.SetX(Window.GetX() + (Window.GetWidth() - intro[0].GetWidth()) / 2);
+sprite.SetY(Window.GetY() + (Window.GetHeight() - intro[0].GetHeight()) / 2);
+
+// Inside a function, assigning makes a local unless it says global., so the counter is global.ticks.
+global.ticks = 0;
+fun refresh() {
+  frame = Math.Int(global.ticks * FPS / REFRESH);
+  if (frame < INTRO) sprite.SetImage(intro[frame]);
+  else sprite.SetImage(loop[(frame - INTRO) % LOOP]);
+  global.ticks = global.ticks + 1;
+}
+Plymouth.SetRefreshFunction(refresh);

@@ -3,6 +3,11 @@ Description=Backseat Cinema: the show picker on the screen (cage + Chromium), wi
 After=systemd-user-sessions.service network.target sound.target
 Conflicts=getty@tty1.service
 After=getty@tty1.service
+# Take the screen over from the boot animation the way login screens do: instead of plymouth-quit (which would
+# blank it first), and let plymouth-quit run if the picker can't start.
+Conflicts=plymouth-quit.service
+After=plymouth-start.service plymouth-quit.service
+OnFailure=plymouth-quit.service
 
 [Service]
 Type=simple
@@ -19,6 +24,8 @@ StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 # -d: no client-side decorations; -s: allow switching VTs (Ctrl+Alt+F2 for a console when a keyboard is plugged in).
+# The boot animation steps aside (as root), leaving its last frame up until the picker draws: no black flash.
+ExecStartPre=-+/usr/bin/plymouth quit --retain-splash
 ExecStart=/usr/bin/cage -d -s -- /opt/backseat/bin/backseat-session
 Restart=always
 RestartSec=2
