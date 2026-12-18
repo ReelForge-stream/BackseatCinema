@@ -221,6 +221,16 @@ fi
 say "Setting up sound for the headphones"
 install -D -o "$USER_NAME" -g "$USER_NAME" -m 644 "$SRC/config/pipewire/backseat-headphones.conf" \
   "$HOME_DIR/.config/pipewire/pipewire.conf.d/backseat-headphones.conf"
+# Keep the transmitters awake with no headphones on: their outputs never close (WirePlumber 0.5 reads the .conf,
+# 0.4 on Bookworm the .lua), and USB power saving never switches them off.
+install -D -o "$USER_NAME" -g "$USER_NAME" -m 644 "$SRC/config/wireplumber/51-backseat-awake.conf" \
+  "$HOME_DIR/.config/wireplumber/wireplumber.conf.d/51-backseat-awake.conf"
+install -D -o "$USER_NAME" -g "$USER_NAME" -m 644 "$SRC/config/wireplumber/51-backseat-awake.lua" \
+  "$HOME_DIR/.config/wireplumber/main.lua.d/51-backseat-awake.lua"
+chown -R "$USER_NAME:$USER_NAME" "$HOME_DIR/.config/wireplumber"
+install -m 644 "$SRC/config/udev/50-backseat-usb-audio.rules" /etc/udev/rules.d/50-backseat-usb-audio.rules
+udevadm control --reload-rules
+udevadm trigger --subsystem-match=usb --action=add || true
 
 # ---------- The player: mpv with big touch controls ----------
 say "Setting up the player"

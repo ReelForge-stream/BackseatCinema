@@ -1,0 +1,4 @@
+# Backseat Cinema: USB sound cards (the Bluetooth transmitters) are never powered down by USB power saving.
+# Matches a device's audio interface (class 01) and keeps the device itself (its parent) switched on.
+# Installed by setup.sh to /etc/udev/rules.d/
+ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="01", RUN+="/bin/sh -c 'echo on > /sys%p/../power/control'"
