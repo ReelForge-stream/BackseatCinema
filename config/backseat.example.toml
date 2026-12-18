@@ -25,8 +25,9 @@ home_ssids = []
 min_free_gb = 5
 
 [playback]
-# mpv hardware decoding. The Pi 5 decodes HEVC in hardware; try "drm" if "auto-safe" stutters.
-hwdec = "auto-safe"
+# mpv video decoding. "no" = the Pi 5's CPU, which plays the 720p car copies easily. The Pi's HEVC hardware
+# ("auto-safe", "drm") gave a blue screen with sound under the kiosk, so it's off.
+hwdec = "no"
 # Sound goes to every Bluetooth transmitter at once (setup.sh makes this). "auto" = the Pi's default output.
 audio_device = "pipewire/backseat_headphones"
 dvd_device = "/dev/sr0"

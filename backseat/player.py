@@ -107,6 +107,8 @@ def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock:
         "--force-window=immediate",
         "--keep-open=no",
         f"--input-ipc-server={sock}",
+        # mpv's log for the last show (in memory, next to the socket): `cat /run/user/*/backseat-mpv.log`.
+        f"--log-file={sock.with_name('backseat-mpv.log')}",
         f"--hwdec={cfg.hwdec}",
         f"--title={title}",
         "--volume=100",
