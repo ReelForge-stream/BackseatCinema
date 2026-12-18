@@ -52,3 +52,10 @@ class ControlsTests(unittest.TestCase):
         args = [tool, "-p", str(self.LUA)] if tool else [shutil.which("luajit"), "-bl", str(self.LUA)]
         r = subprocess.run(args, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class SmoothVideoTests(unittest.TestCase):
+    def test_mpv_uses_opengl_and_light_scaling_on_the_pi(self):
+        conf = (SETUP.parent / "config/mpv/mpv.conf").read_text(encoding="utf-8").splitlines()
+        for line in ("gpu-api=opengl", "scale=bilinear", "video-sync=audio", "framedrop=vo", "sid=no"):
+            self.assertIn(line, conf)
