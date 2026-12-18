@@ -477,9 +477,21 @@ def make_handler(app: App):
             self.end_headers()
             self.wfile.write(body)
 
-        def send_file(self, path: Path, cache: str) -> None:
+        def send_file(self, path: Path, cache: str, etag: bool = False) -> None:
+            tag = None
+            if etag:  # revalidate: after an update the screen gets the new code at once, not an hour later
+                st = path.stat()
+                tag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+                if self.headers.get("If-None-Match") == tag:
+                    self.send_response(304)
+                    self.send_header("ETag", tag)
+                    self.send_header("Cache-Control", cache)
+                    self.end_headers()
+                    return
             data = path.read_bytes()
             self.send_response(200)
+            if tag:
+                self.send_header("ETag", tag)
             self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", cache)
@@ -541,7 +553,7 @@ def make_handler(app: App):
                 if path.startswith("/ui/"):
                     p = (UI / path[4:]).resolve()
                     if UI.resolve() in p.parents and p.is_file():
-                        return self.send_file(p, "max-age=3600")
+                        return self.send_file(p, "no-cache", etag=True)
                 self.send_json({"error": "not found"}, 404)
             except (BrokenPipeError, ConnectionResetError):
                 pass
