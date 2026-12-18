@@ -679,6 +679,7 @@ def make_handler(app: App):
                 if path == "/api/audio/restart":
                     return self.send_json(app.restart_sound())
                 if path == "/api/system/reboot":
+                    app.player.stop()  # where they were is saved
                     app.reboot()
                     return self.send_json({"restarting": True})
                 if path == "/api/system/power-off":
