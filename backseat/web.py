@@ -21,6 +21,18 @@
   GET  /stream/<id>.mp4       a show still downloading, for mpv (waits for the bytes that haven't come yet)
   GET  /posters/<id>.jpg      a poster
 
+Car games (backseat/games.py, docs/CAR_GAMES.md):
+  GET  /api/games                       the games on the player, who can play, games to keep playing
+  POST /api/games/new                   {game, seats: [{kid} | {bot, level}], options} → a new game (its page url)
+  GET  /api/games/match/<id>            a game being played: seats, options, the saved state
+  POST /api/games/match/<id>/save       {state, turn}: after every move
+  POST /api/games/match/<id>/finish     {places, stats?, endReason?, rounds?}: into the outbox for the game site
+  POST /api/games/match/<id>/quit       stop without finishing (nothing is sent)
+  GET  /api/admin/games                 grown-ups: paired?, games waiting to send, sent
+  POST /api/admin/games/pair            {url, code}: pair with the game site (a code from its Family page)
+  POST /api/admin/games/unpair
+  GET  /games/<game>/<version>/<file>   a game's car build
+
 Run by the kiosk session (bin/backseat-session) so mpv opens on the same screen.
 """
 
@@ -43,7 +55,8 @@ from urllib.parse import urlparse
 from . import __version__
 from .audio import Audio, reboot
 from .config import Config, load
-from .kids import Kids, Turns
+from .games import Games, PairError
+from .kids import PALETTE, Kids, Turns
 from .network import DataUsage, Networks, Wifi
 from .player import MIN_RESUME, Player, Progress, Settings, dvd_inserted
 from .sync import CHUNK, Busy, ItemBusy, drive_missing, Library, Meter, Server, download, entry_for, norm_id, run_locked
@@ -87,6 +100,7 @@ class App:
         self._jobs: dict[str, threading.Thread] = {}
         self.kids = Kids(cfg.media_dir / "kids.json")
         self.turns = Turns(cfg.media_dir / "turn.json")
+        self.games = Games(cfg.media_dir, cfg.games_url)
         self.player = player or Player(cfg, self.settings, self.progress, runtime, on_end=self.on_end)
         self.dvd = dvd
         self.audio = audio or Audio(cfg, runtime)
@@ -221,13 +235,13 @@ class App:
             m = next((m for m in movies if m["id"] == k["id"]), None)
             if not m or not (m["here"] or m.get("canPlay")):
                 return None
-            return {"id": m["id"], "title": m["title"], "label": f"{max(1, round(m['minutes'] * (1 - m['progress'])))} min left", "kid": turn.get("playing")}
+            return {"id": m["id"], "title": m["title"], "label": f"{max(1, round(m['minutes'] * (1 - m['progress'])))} min left", "kid": turn.get("playing"), "at": k["at"]}
         s = next((s for s in shows if s["id"] == k["id"]), None)
         e = next((e for e in s["episodes"] if e["id"] == s["next"]), None) if s else None
         if not e or not (e["here"] or e.get("canPlay")):
             return None
         label = f"Episode {e['episode']}" if e.get("episode") is not None else e["title"]
-        return {"id": e["id"], "title": s["name"], "label": label, "kid": turn.get("playing")}
+        return {"id": e["id"], "title": s["name"], "label": label, "kid": turn.get("playing"), "at": k["at"]}
 
     # ---------- the network ----------
     def check_network(self) -> dict:
@@ -404,6 +418,25 @@ class App:
             "phoneBytesToday": self.usage.used(),
         }
 
+    # ---------- car games ----------
+    def roster(self) -> list[dict]:
+        """Kids for games: everyone with shows on the player, then any other kid Family Hub has named."""
+        out = self.kids.roster({**self.coming(), **self.entries()})
+        have = {k["id"] for k in out}
+        for k in self.kids.saved():
+            if k["id"] not in have and k.get("name"):
+                out.append({"id": k["id"], "name": k["name"], "color": k.get("color") or PALETTE[len(out) % len(PALETTE)]})
+        return out
+
+    def games_view(self) -> dict:
+        return self.games.view(self.roster())
+
+    def new_game(self, b: dict) -> dict:
+        return self.games.new_match(str(b.get("game", "")), b.get("seats"), b.get("options"), self.games.players(self.roster()))
+
+    def games_admin(self) -> dict:
+        return {**self.games.admin(), "carName": self.cfg.player_name, "syncing": bool(self._sync_thread and self._sync_thread.is_alive())}
+
     # ---------- headphones ----------
     def audio_status(self) -> dict:
         return {**self.audio.status(), "settings": self.settings.get()}
@@ -455,7 +488,8 @@ def make_handler(app: App):
 
         def body(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
-            if n > 10_000:
+            # A saved game can be big; everything else is small.
+            if n > (600_000 if urlparse(self.path).path.startswith("/api/games/") else 10_000):
                 raise ValueError("too big")
             data = json.loads(self.rfile.read(n) or b"{}")
             if not isinstance(data, dict):
@@ -473,6 +507,21 @@ def make_handler(app: App):
                     return self.send_json(app.admin())
                 if path == "/api/audio":
                     return self.send_json(app.audio_status())
+                if path == "/api/games":
+                    return self.send_json(app.games_view())
+                if path == "/api/admin/games":
+                    return self.send_json(app.games_admin())
+                m = re.fullmatch(r"/api/games/match/([a-z0-9]{16,40})", path)
+                if m:
+                    try:
+                        return self.send_json(app.games.public(app.games.match(m.group(1))))
+                    except LookupError as e:
+                        return self.send_json({"error": str(e)}, 404)
+                m = re.fullmatch(r"/games/([a-z0-9-]+)/([A-Za-z0-9._-]+)/(.+)", path)
+                if m:
+                    p = app.games.file(m.group(1), m.group(2), m.group(3))
+                    # A version's files never change, so the browser may keep them.
+                    return self.send_file(p, "max-age=86400") if p else self.send_json({"error": "not found"}, 404)
                 if path == "/api/wifi":
                     return self.send_json(app.wifi_status())
                 if path == "/api/wifi/scan":
@@ -573,6 +622,30 @@ def make_handler(app: App):
                     return self.send_json(s)
                 if path == "/api/admin/sync":
                     return self.send_json({"started": app.sync_now()})
+                if path == "/api/games/new":
+                    return self.send_json(app.new_game(b))
+                m = re.fullmatch(r"/api/games/match/([a-z0-9]{16,40})/(save|finish|quit)", path)
+                if m:
+                    mid, act = m.groups()
+                    if act == "save":
+                        return self.send_json(app.games.save(mid, b.get("state"), b.get("turn")))
+                    if act == "finish":
+                        out = app.games.finish(mid, b)
+                        if app.net.get("reachable") or app.net.get("where") == "home":
+                            app.sync_now()  # online already: send it now
+                        return self.send_json(out)
+                    app.games.quit(mid)
+                    return self.send_json({"quit": True})
+                if path == "/api/admin/games/pair":
+                    try:
+                        out = app.games.pair(str(b.get("url", ""))[:200], str(b.get("code", ""))[:20], app.cfg.player_name)
+                    except PairError as e:
+                        return self.send_json({"error": str(e)}, 400)
+                    app.sync_now()  # bring the games down now
+                    return self.send_json(out)
+                if path == "/api/admin/games/unpair":
+                    app.games.unpair()
+                    return self.send_json(app.games.pairing_view())
                 if path == "/api/wifi/add":
                     app.wifi.add(str(b.get("ssid", ""))[:32], str(b.get("password", "")), str(b.get("kind", "")))
                     app.wifi_changed()

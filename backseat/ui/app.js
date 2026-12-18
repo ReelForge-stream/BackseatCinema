@@ -16,6 +16,12 @@ let view = { name: 'home', tab: 'all', show: null, kid: null };
 let wasPlaying = false;
 let seenTurn = null; // the last "turn passes" the screen has shown
 let offeredResume = false; // "Keep watching?" once, when the screen comes on
+// Back from a car game (games.js): straight to the Games tab, no "Keep watching?".
+if (new URLSearchParams(location.search).get('view') === 'games') {
+  view = { ...view, name: 'games' };
+  offeredResume = true;
+  history.replaceState(null, '', '/');
+}
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -40,10 +46,15 @@ async function load() {
   } catch (e) {
     toast(e.message);
   }
+  if (view.name === 'games' || !offeredResume) await loadGames();
   render();
   if (lib && !offeredResume) {
     offeredResume = true;
-    if (lib.resume && !(lib.playing && lib.playing.playing)) showResume(lib.resume);
+    if (lib.playing && lib.playing.playing) return;
+    // Whichever was going last: a show, or a car game.
+    const g = games && games.resume;
+    if (g && (!lib.resume || g.updatedAt > (lib.resume.at || 0))) showGameResume(g);
+    else if (lib.resume) showResume(lib.resume);
   }
 }
 
@@ -141,6 +152,14 @@ function header() {
   const sw = $('#switch');
   const k = view.kid && view.kid !== 'all' ? kidById(view.kid) : null;
   const t = lib && lib.turn;
+  if (view.name === 'games') {
+    $('h1').textContent = 'Games';
+    $('#sub').textContent = 'Pick a game to play together';
+    avatar.hidden = false;
+    avatar.style.background = 'var(--mint)';
+    sw.hidden = true;
+    return;
+  }
   if (view.name === 'who') {
     $('h1').textContent = 'Who’s picking?';
     $('#sub').textContent = 'Tap your star to see the shows you picked';
@@ -192,7 +211,8 @@ function renderWho() {
         <span class="kc">${total} ${total === 1 ? 'show' : 'shows'}</span>
         <span class="tip">Watching together? Pick from all of them.</span>
       </button>
-    </div>`;
+    </div>
+    <button class="games-entry" data-games="1">🎲 Play a game together</button>`;
 }
 
 // ---------- the turn passes: a show played to the end ----------
@@ -279,6 +299,11 @@ function render() {
     main.innerHTML = '';
     return;
   }
+  if (view.name === 'games') {
+    header();
+    netChip();
+    return renderGames();
+  }
   if (!kidsOn()) view.kid = null;
   else if (!view.kid || (view.kid !== 'all' && !kidById(view.kid))) view = { ...view, name: 'who', kid: null };
   header();
@@ -290,7 +315,7 @@ function render() {
   if (!total && !lib.dvd) {
     main.innerHTML = lib.driveMissing
       ? `<div class="empty"><div><b>The shows are asleep 💤</b>Ask a grown-up to check the shows’ USB drive is plugged in,<br>then turn the car off and on again.</div></div>`
-      : `<div class="empty"><div><b>No shows yet 🚗</b>Pick shows at home on your Buddy (🚗 Road Trip).<br>They come into the car when it’s in the driveway.</div></div>`;
+      : `<div class="empty"><div><b>No shows yet 🚗</b>Pick shows at home on your Buddy (🚗 Road Trip).<br>They come into the car when it’s in the driveway.<br><button class="chip" data-games="1" style="margin-top:1.4rem">🎲 Play a game</button></div></div>`;
     return;
   }
   const kid = view.kid && view.kid !== 'all' ? view.kid : null;
@@ -302,6 +327,7 @@ function render() {
     <div class="chips">
       ${chips.map(([id, label]) => `<button class="chip ${view.tab === id ? 'on' : ''}" data-tab="${id}">${label}</button>`).join('')}
       ${lib.dvd ? '<button class="chip dvd" data-dvd="1">💿 Play the DVD</button>' : ''}
+      <button class="chip games" data-games="1">🎲 Games</button>
     </div>
     <div class="scroll">${grid ? `<div class="grid">${grid}</div>` : '<div class="empty small"><div>Nothing here yet. Try <b>Everyone’s</b>.</div></div>'}</div>`;
 }
@@ -419,8 +445,10 @@ function hpSummary(au) {
 
 async function openAdmin() {
   let a;
+  let ga = null; // car games
   try {
     a = await api('/api/admin');
+    ga = await api('/api/admin/games').catch(() => null);
   } catch (e) {
     return toast(e.message);
   }
@@ -480,12 +508,14 @@ async function openAdmin() {
           <div class="meter"><span style="width:${Math.round((used / a.totalBytes) * 100)}%"></span></div>
           <div class="muted">${gb(a.freeBytes)} free of ${gb(a.totalBytes)}. Player “${esc(a.name)}”, version ${esc(a.version)}.</div>
         </div>
+        ${gamesBox(ga)}
       </div>`;
   };
   draw();
   const refresh = async () => {
     try {
       a = await api('/api/admin');
+      ga = await api('/api/admin/games').catch(() => ga);
       draw();
     } catch {
       /* keep what's shown */
@@ -499,6 +529,16 @@ async function openAdmin() {
       if (b.dataset.x) return close();
       if (b.dataset.hp) return openHeadphones(b.dataset.hp);
       if (b.dataset.wifi) return openWifi();
+      if (b.dataset.pair) return openPair(refresh);
+      if (b.dataset.unpair) {
+        if (!b.dataset.sure) {
+          b.dataset.sure = '1';
+          b.textContent = 'Tap again to disconnect';
+          return;
+        }
+        await api('/api/admin/games/unpair', {});
+        ga = await api('/api/admin/games');
+      }
       if (b.dataset.allow) a.settings = await api('/api/admin/settings', { allowPhoneData: b.dataset.allow === '1' });
       if (b.dataset.turns) a.settings = await api('/api/admin/settings', { turns: !a.settings.turns });
       if (b.dataset.vol) a.settings = await api('/api/admin/settings', { maxVolume: a.settings.maxVolume + Number(b.dataset.vol) });

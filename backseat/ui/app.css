@@ -328,3 +328,48 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.2re
 .key.wide { width: 4.4rem; background: var(--line); font-size: 1.1rem; }
 .key.wide.on { background: var(--sun); color: var(--bg); }
 .key.space { width: 5.5rem; background: var(--line); font-size: 1.1rem; }
+
+/* ---------- Car games (games.js) ---------- */
+.chip.games { background: var(--mint); color: var(--bg); border-color: var(--mint); }
+.games-entry { align-self: center; margin-top: -0.8rem; height: 4rem; padding: 0 2.2rem; border-radius: 2rem; background: var(--mint); color: var(--bg); font-family: Fredoka, sans-serif; font-weight: 700; font-size: 1.5rem; }
+.g-kick { margin: 0.4rem 0 0.8rem; }
+.g-keeps { display: flex; flex-direction: column; gap: 0.8rem; margin-bottom: 1.4rem; }
+.g-keep { display: flex; align-items: center; gap: 1.2rem; padding: 0.9rem 1.2rem 0.9rem 0.9rem; border-radius: 1.4rem; background: var(--card); border-left: 0.5rem solid var(--gc); }
+.g-keep .g-kt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.g-keep .g-kt b { font-family: Fredoka, sans-serif; font-size: 1.6rem; }
+.g-keep .g-kt span { color: var(--ink2); font-size: 1.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-keep .btn { align-self: center; display: inline-flex; align-items: center; gap: 0.5rem; }
+.g-keep .btn svg { width: 1.2rem; height: 1.2rem; fill: var(--bg); }
+.g-ic { width: 4.4rem; height: 4.4rem; flex: none; border-radius: 1.1rem; background: var(--gc, var(--card2)); display: grid; place-items: center; overflow: hidden; }
+.g-ic img { width: 100%; height: 100%; object-fit: cover; }
+.g-ic svg { width: 62%; height: 62%; fill: none; stroke: var(--bg); stroke-width: 1.8; }
+.g-ic svg circle { fill: var(--bg); stroke: none; }
+.g-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.2rem; }
+.g-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; padding: 1.2rem; border-radius: 1.4rem; background: var(--card); text-align: left; border-top: 0.45rem solid var(--gc); min-width: 0; }
+.g-tile .g-ic { width: 5.6rem; height: 5.6rem; border-radius: 1.3rem; margin-bottom: 0.3rem; }
+.g-name { font-family: Fredoka, sans-serif; font-size: 1.65rem; line-height: 1.1; }
+.g-meta { color: var(--ink2); font-size: 1rem; }
+.g-blurb { color: var(--ink2); font-size: 0.95rem; line-height: 1.35; font-weight: 700; }
+.g-seats { gap: 1.6rem; }
+.g-people { display: flex; flex-wrap: wrap; gap: 1rem; }
+.g-person { position: relative; width: 11rem; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 1.2rem 0.6rem 1rem; border-radius: 1.4rem; background: var(--card); border: 0.25rem solid var(--card); opacity: 0.8; }
+.g-person.on { border-color: var(--kc); background: var(--card2); opacity: 1; }
+.g-person .star { width: 5rem; height: 5rem; }
+.g-person .kn { font-family: Fredoka, sans-serif; font-size: 1.5rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-num { position: absolute; top: -0.7rem; right: -0.7rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--kc); color: var(--bg); display: grid; place-items: center; font-family: Fredoka, sans-serif; font-size: 1.3rem; }
+.g-bots { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; padding: 1rem 1.2rem; border-radius: 1.4rem; background: var(--card); font-family: Fredoka, sans-serif; font-size: 1.5rem; }
+.g-bots > span:first-child { margin-right: 0.6rem; }
+.g-bots .val { min-width: 2rem; text-align: center; }
+.g-bots .chip { height: 3rem; font-size: 1.15rem; padding: 0 1.2rem; }
+.g-go { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 1.4rem; }
+.g-go .muted { color: var(--ink2); font-size: 1.25rem; }
+.g-go .big { padding: 0 2.6rem; }
+.big:disabled { opacity: 0.45; }
+.g-pair p { margin: 0; font-size: 1.2rem; }
+.g-fields { display: flex; gap: 1rem; }
+.g-field { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; padding: 0.9rem 1.2rem; border-radius: 1.2rem; background: var(--card); border: 0.2rem solid var(--line); text-align: left; }
+.g-field.on { border-color: var(--sun); }
+.g-field span { color: var(--ink2); font-size: 1rem; }
+.g-field b { font-size: 1.5rem; min-height: 1.9rem; }
+.g-field b.code { letter-spacing: 0.25em; font-family: Fredoka, sans-serif; }
+.g-field i { color: var(--line); font-style: normal; }

@@ -37,6 +37,9 @@ class Config:
     transmitters: int = 2
     # The show picker's local web server (only the Pi's own browser uses it).
     web_port: int = 8770
+    # Car games: the family's game site (Family Game Launcher), e.g. https://games.example.com. Optional: the
+    # grown-ups screen asks for it when pairing.
+    games_url: str = ""
 
 
 
@@ -58,6 +61,7 @@ def load(path: Path = DEFAULT_PATH) -> Config:
     player = raw.get("player", {})
     sync = raw.get("sync", {})
     playback = raw.get("playback", {})
+    games = raw.get("games", {})
 
     url = str(rf.get("url", "")).rstrip("/")
     if not url.startswith(("http://", "https://")):
@@ -89,4 +93,5 @@ def load(path: Path = DEFAULT_PATH) -> Config:
         dvd_device=str(playback.get("dvd_device", "/dev/sr0")),
         transmitters=max(1, min(6, int(playback.get("transmitters", 2)))),
         web_port=int(playback.get("web_port", 8770)),
+        games_url=str(games.get("url", "")).strip().rstrip("/"),
     )
