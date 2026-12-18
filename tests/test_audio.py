@@ -185,7 +185,7 @@ class HeadphoneEndpointTests(unittest.TestCase):
         self.assertEqual(self.reboots, [1])
         self.assertEqual(self.call("/api/system/power-off", {})[1], {"poweringOff": True})
         self.assertEqual(self.offs, [1])
-        self.assertEqual(self.app.player.stopped, 1)  # the show stops first, so where they were is saved
+        self.assertEqual(self.app.player.stopped, 2)  # restart and power-off both stop the show first, so its spot is saved
 
 
 class _NoPlayer:

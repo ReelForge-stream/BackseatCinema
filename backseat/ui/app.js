@@ -422,15 +422,22 @@ function holdButton(el, ms, done) {
 }
 const lock = $('#lock');
 holdButton(lock, 3000, () => openAdmin());
-holdButton($('#power'), 5000, async () => {
-  $('#bye').hidden = false;
-  try {
-    await api('/api/system/power-off', {});
-  } catch (e) {
-    $('#bye').hidden = true;
-    toast(e.message);
-  }
-});
+// Restart and turn off: 5 seconds each, then a full-screen note while the Pi goes down.
+function powerHold(id, path, title, text) {
+  holdButton($(id), 5000, async () => {
+    $('#bye-title').textContent = title;
+    $('#bye-text').textContent = text;
+    $('#bye').hidden = false;
+    try {
+      await api(path, {});
+    } catch (e) {
+      $('#bye').hidden = true;
+      toast(e.message);
+    }
+  });
+}
+powerHold('#restart', '/api/system/reboot', 'Restarting…', 'Back in about a minute.');
+powerHold('#power', '/api/system/power-off', 'Turning off…', 'Wait until the screen goes dark, then it’s safe to unplug.');
 
 const gb = (n) => `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)} GB`;
 function ago(t) {
