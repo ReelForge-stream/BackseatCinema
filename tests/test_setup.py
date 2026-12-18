@@ -1,0 +1,37 @@
+"""setup.sh --data-disk: the partition it asks sfdisk for has to work on a GPT drive (it once didn't: type=83)."""
+
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SETUP = Path(__file__).resolve().parent.parent / "setup.sh"
+
+
+class DataDiskTests(unittest.TestCase):
+    def script(self) -> str:
+        m = re.search(r"^DATA_PARTITION='([^']*)'", SETUP.read_text(encoding="utf-8"), re.M)
+        self.assertIsNotNone(m, "setup.sh should set DATA_PARTITION")
+        return m.group(1)
+
+    def test_gpt_partition_type(self):
+        self.assertNotIn("83", self.script())  # an MBR code: sfdisk refuses it with --label gpt
+
+    @unittest.skipUnless(shutil.which("sfdisk"), "needs sfdisk (util-linux)")
+    def test_sfdisk_makes_one_linux_partition_on_an_image(self):
+        with tempfile.TemporaryDirectory() as d:
+            img = Path(d) / "drive.img"
+            with open(img, "wb") as f:
+                f.truncate(64 * 1024 * 1024)
+            r = subprocess.run(["sfdisk", "-q", "--label", "gpt", str(img)], input=self.script(), text=True, capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            dump = subprocess.run(["sfdisk", "--dump", str(img)], text=True, capture_output=True, check=True).stdout
+            parts = [line for line in dump.splitlines() if line.startswith(str(img))]
+            self.assertEqual(len(parts), 1)
+            self.assertIn("0FC63DAF-8483-4772-8E79-3D69D8477DE4", parts[0].upper())  # Linux filesystem
+
+
+if __name__ == "__main__":
+    unittest.main()
