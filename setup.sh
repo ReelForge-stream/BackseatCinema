@@ -79,7 +79,7 @@ apt-get update -qq
 BROWSER_PKG=chromium
 apt-cache show chromium >/dev/null 2>&1 || BROWSER_PKG=chromium-browser
 apt-get install -y -qq \
-  python3 wireless-tools network-manager udev unzip curl sudo git \
+  python3 wireless-tools network-manager udev unzip curl sudo git rsync \
   mpv cage "$BROWSER_PKG" fonts-noto-color-emoji \
   pipewire pipewire-pulse wireplumber pulseaudio-utils >/dev/null
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
@@ -128,13 +128,17 @@ if [[ -n "$DATA_DISK" ]]; then
   for old in $(lsblk -lnpo NAME,TYPE "$DATA_DISK" | awk '$2 == "part" { print $1 }'); do wipefs -a "$old" >/dev/null 2>&1 || true; done
   wipefs -a "$DATA_DISK" >/dev/null
   # One partition over the whole drive. GPT wants "L" (Linux filesystem); the old MBR code 83 is "Invalid argument".
-  echo "$DATA_PARTITION" | sfdisk -q --label gpt "$DATA_DISK"
+  # --wipe-partitions: the new partition starts where Windows' boot partition was; clear its leftover signature.
+  echo "$DATA_PARTITION" | sfdisk -q --wipe-partitions always --label gpt "$DATA_DISK"
   udevadm settle
   part="$(lsblk -lnpo NAME,TYPE "$DATA_DISK" | awk '$2 == "part" { print $1; exit }')"
-  mkfs.ext4 -q -F -L backseat-data "$part"
+  echo "Formatting $part. Clearing a big SSD over USB can take a few minutes; it shows when it's done."
+  mkfs.ext4 -F -L backseat-data "$part"
   tmpmnt="$(mktemp -d)"
   mount "$part" "$tmpmnt"
-  cp -a "$MEDIA_ROOT/." "$tmpmnt/"  # what's there already (settings, any shows)
+  # What's there already: settings, and any shows downloaded to the SD card (can be many GB).
+  echo "Moving $(du -sh "$MEDIA_ROOT" 2>/dev/null | cut -f1) already on the SD card to the drive..."
+  rsync -a --info=progress2 --no-inc-recursive "$MEDIA_ROOT/" "$tmpmnt/"
   umount "$tmpmnt"
   rmdir "$tmpmnt"
   sed -i '\| /srv/backseat |d' /etc/fstab
