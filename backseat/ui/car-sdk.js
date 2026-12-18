@@ -70,16 +70,23 @@ h1, h2, h3, .bsg-f { font-family: Fredoka, Nunito, sans-serif; font-weight: 700;
     const t = document.createElement('div');
     t.className = 'bsg-toast';
     t.textContent = msg;
-    document.body.append(t);
+    host().append(t);
     setTimeout(() => t.remove(), 4000);
   }
 
+  // The SDK's own layers live in their own box beside <body>, not inside it: games redraw document.body.innerHTML
+  // on every move, which would wipe the menu button and any open layer.
+  function host() {
+    let h = document.getElementById('bsg-host');
+    if (!h) { h = document.createElement('div'); h.id = 'bsg-host'; document.documentElement.append(h); }
+    return h;
+  }
   function layer(cls, html) {
     const el = document.createElement('div');
     el.className = `bsg-layer ${cls}`;
     el.setAttribute('role', 'dialog');
     el.innerHTML = html;
-    document.body.append(el);
+    host().append(el);
     return el;
   }
 
@@ -117,7 +124,7 @@ h1, h2, h3, .bsg-f { font-family: Fredoka, Nunito, sans-serif; font-weight: 700;
         b.setAttribute('aria-label', 'Menu');
         b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
         b.addEventListener('click', () => BackseatGames.menu());
-        document.body.append(b);
+        host().append(b);
       }
       return match;
     },
@@ -193,7 +200,7 @@ h1, h2, h3, .bsg-f { font-family: Fredoka, Nunito, sans-serif; font-weight: 700;
       el.addEventListener('click', async (ev) => {
         const b = ev.target.closest('button');
         if (!b) return;
-        if (b.dataset.x) return BackseatGames.exit();
+        if ('x' in b.dataset) return BackseatGames.exit();
         if (local) return location.reload();
         try {
           const seats = match.seats.map((s) => (s.bot ? { bot: true, level: s.level, name: s.name } : { kid: s.kid }));
@@ -215,19 +222,19 @@ h1, h2, h3, .bsg-f { font-family: Fredoka, Nunito, sans-serif; font-weight: 700;
       el.addEventListener('click', async (ev) => {
         const b = ev.target.closest('button');
         if (!b) return;
-        if (b.dataset.stay) return el.remove();
-        if (b.dataset.later) {
+        if ('stay' in b.dataset) return el.remove();
+        if ('later' in b.dataset) {
           await saving;
           return BackseatGames.exit();
         }
-        if (b.dataset.end) {
-          if (b.dataset.sure) {
+        if ('end' in b.dataset) {
+          if ('sure' in b.dataset) {
             await saving;
             if (local) localStorage.removeItem(LOCAL_KEY);
             else await api(`/api/games/match/${encodeURIComponent(match.matchId)}/quit`, {}).catch(() => {});
             return BackseatGames.exit();
           }
-          b.dataset.sure = '1';
+          b.dataset.sure = '';
           b.textContent = 'Tap again to end it (it won’t count)';
         }
       });
