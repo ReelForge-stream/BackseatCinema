@@ -93,6 +93,8 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
   [docs/CAR_GAMES.md](docs/CAR_GAMES.md).
 - **DVD:** put a disc in the USB drive and a *Play the DVD* button appears.
 - **Restarting:** hold the ↻ next to the 🔒 for 5 seconds (the show stops and its spot is saved).
+- **Starting up:** our own boot animation instead of the Raspberry Pi logos (`config/plymouth`; remake the frames with
+  `tools/boot-logo/make_boot_logo.py`), handing over straight to the picker.
 - **Turning off:** hold the ⏻ next to the 🔒 for 5 seconds. The show stops (where they were is saved), the Pi shuts down
   cleanly, and the screen says when it's safe to unplug.
 - **Grown-ups:** hold the 🔒 for 3 seconds: headphones, the loudest the headphones can go, *Sync now* and storage.

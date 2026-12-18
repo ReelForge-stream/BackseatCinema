@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Backseat Cinema setup for a Raspberry Pi 5 with Raspberry Pi OS (64-bit). Installs everything:
-#   - the show picker on the screen (cage + Chromium, full screen at boot, touch)
+#   - the show picker on the screen (cage + Chromium, full screen at boot, touch), after our boot animation
 #   - the player (mpv with big touch controls), hardware HEVC decoding, the USB DVD drive
 #   - sound to both Bluetooth transmitters at once (PipeWire), with a lip-sync offset and a volume cap
 #   - the Car Trip sync with ReelForge (every 2 minutes; on a phone hotspot within a daily data limit)
@@ -326,6 +326,36 @@ systemctl enable --now backseat-sync.timer >/dev/null
 systemctl enable backseat-update-resume.service >/dev/null  # does nothing unless an update is waiting
 
 if [[ $KIOSK -eq 1 ]]; then
+  # ---------- Boot screen ----------
+  # Our animation instead of the Raspberry Pi logos: a Plymouth theme (config/plymouth), no rainbow square, no
+  # raspberries, no blinking cursor. The kiosk service tells Plymouth to step aside, keeping its last frame up until
+  # the picker draws, so it's one smooth hand-off.
+  say "Boot animation"
+  apt-get install -y -qq plymouth >/dev/null
+  THEME_DIR=/usr/share/plymouth/themes/backseat
+  rm -rf "$THEME_DIR"
+  install -d "$THEME_DIR"
+  install -m 644 "$SRC/config/plymouth/backseat.plymouth" "$SRC/config/plymouth/backseat.script" "$SRC"/config/plymouth/backseat/*.png "$THEME_DIR/"
+  # The theme lives in the boot image (initramfs), so it's rebuilt whenever the frames change.
+  if command -v plymouth-set-default-theme >/dev/null; then
+    plymouth-set-default-theme backseat
+  else
+    install -d /etc/plymouth
+    printf '[Daemon]\nTheme=backseat\nShowDelay=0\n' > /etc/plymouth/plymouthd.conf
+  fi
+  update-initramfs -u >/dev/null 2>&1 || warn "Couldn't rebuild the boot image; the boot animation shows after the next kernel update."
+  BOOT_FW=/boot/firmware; [[ -d $BOOT_FW ]] || BOOT_FW=/boot
+  if [[ -f $BOOT_FW/cmdline.txt ]]; then
+    CMDLINE="$(head -n 1 "$BOOT_FW/cmdline.txt")"
+    for opt in quiet splash plymouth.ignore-serial-consoles logo.nologo vt.global_cursor_default=0; do
+      [[ " $CMDLINE " == *" $opt "* ]] || CMDLINE="$CMDLINE $opt"
+    done
+    printf '%s\n' "$CMDLINE" > "$BOOT_FW/cmdline.txt"
+  fi
+  if [[ -f $BOOT_FW/config.txt ]] && ! grep -q '^disable_splash=1' "$BOOT_FW/config.txt"; then
+    printf '\n# Backseat Cinema: no rainbow square at power-on (our boot animation follows)\ndisable_splash=1\n' >> "$BOOT_FW/config.txt"
+  fi
+
   # The screen is the show picker: no desktop, no sign-in screen.
   if systemctl is-enabled display-manager.service &>/dev/null; then
     warn "Turning off the desktop sign-in screen: this Pi now boots straight into Backseat Cinema."
