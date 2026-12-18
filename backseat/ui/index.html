@@ -22,6 +22,10 @@
     <div class="tools">
       <span class="netchip" id="net" hidden></span>
       <button class="switch" id="switch" hidden></button>
+      <button class="lock power" id="power" aria-label="Turn off (hold for 5 seconds)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+        <span class="ring"></span>
+      </button>
       <button class="lock" id="lock" aria-label="Grown-ups (hold for 3 seconds)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
         <span class="ring" id="ring"></span>
@@ -31,6 +35,13 @@
   <main id="main"></main>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="bye" id="bye" hidden>
+  <div class="bye-card">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+    <h2>Turning off…</h2>
+    <p>Wait until the screen goes dark, then it’s safe to unplug.</p>
+  </div>
+</div>
 <script src="/ui/app.js"></script>
 <script src="/ui/games.js"></script>
 <script src="/ui/headphones.js"></script>

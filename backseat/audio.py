@@ -145,6 +145,14 @@ class Audio:
             return {"restarted": True, "combined": back}
 
 
+def power_off(run=None) -> None:
+    """Turn the Pi off (the power button next to the lock). setup.sh allows exactly this sudo command too."""
+    run = run or (lambda args: subprocess.run(args, capture_output=True, text=True, timeout=15))
+    r = run(["sudo", "-n", "/usr/bin/systemctl", "poweroff"])
+    if r.returncode != 0:
+        raise RuntimeError("The Pi can't turn itself off (run setup again). Turn the car off instead.")
+
+
 def reboot(run=None) -> None:
     """Restart the Pi. setup.sh allows the backseat user exactly this one sudo command."""
     run = run or (lambda args: subprocess.run(args, capture_output=True, text=True, timeout=15))
