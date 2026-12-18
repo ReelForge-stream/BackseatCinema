@@ -186,6 +186,7 @@ class PlayerRuleTests(unittest.TestCase):
         self.assertEqual(a[-3:], ["--", "/m/a.mp4", "/m/b.mp4"])
         # The CPU decodes: the Pi 5's HEVC hardware gave a blue screen with sound under the kiosk.
         self.assertIn("--hwdec=no", a)
+        self.assertIn("--sid=no", a)  # never subtitles
         self.assertIn("--log-file=/run/backseat-mpv.log", a)
 
     def test_old_hwdec_default_now_means_the_cpu(self):
@@ -200,6 +201,7 @@ class PlayerRuleTests(unittest.TestCase):
     def test_dvd_command(self):
         a = dvd_args({"audioDelayMs": 0, "maxVolume": 70}, self.cfg, Path("/run/s.sock"))
         self.assertEqual(a[-2:], ["--dvd-device=/dev/sr0", "dvd://"])
+        self.assertIn("--sid=no", a)  # a DVD's subtitles stay off too
         self.assertNotIn("--", a)
 
     def test_resume_rules(self):
