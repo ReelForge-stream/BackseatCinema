@@ -6,7 +6,9 @@
 - Plays a DVD from the USB drive.
 - Sound goes to both Bluetooth transmitters at once, delayed by the lip-sync offset, never louder than the cap.
 
-mpv draws its own touch controls (uosc, installed by setup.sh): a big play/pause, a timeline, and ✕ to go back.
+The touch controls are our own mpv script (config/mpv/scripts/backseat-controls.lua): Exit (asks first),
+play/pause, back and forward 10 s, the timeline, volume, Episodes and the next episode. They learn each file's
+show name and episode from a JSON file next to the socket (`now_info`).
 """
 
 from __future__ import annotations
@@ -98,6 +100,11 @@ class Progress:
             write_json(self.path, data)
 
 
+def now_path(sock: Path) -> Path:
+    """Where the controls read the show name and episode of each file playing (next to the socket, in memory)."""
+    return sock.with_name("backseat-now.json")
+
+
 def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock: Path, title: str) -> list[str]:
     """The mpv command line for a playlist (the first file starts at `start`)."""
     args = [
@@ -109,6 +116,7 @@ def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock:
         f"--input-ipc-server={sock}",
         # mpv's log for the last show (in memory, next to the socket): `cat /run/user/*/backseat-mpv.log`.
         f"--log-file={sock.with_name('backseat-mpv.log')}",
+        f"--script-opts=backseat-now={now_path(sock)}",
         f"--hwdec={cfg.hwdec}",
         f"--title={title}",
         "--volume=100",
@@ -203,7 +211,13 @@ class Player:
     def status(self) -> dict:
         return {"playing": self.playing, "title": self._title if self.playing else None}
 
-    def play(self, files: list[Path], start: float, title: str) -> None:
+    def play(self, files: list[Path], start: float, title: str, info: list[dict] | None = None) -> None:
+        """info: for each file, {"title": show or movie, "subtitle": "Episode 4 · Name" or ""}, for the controls."""
+        names = info or [{"title": title, "subtitle": ""} for _ in files]
+        try:
+            write_json(now_path(self.sock), {"items": [{"path": str(f), **n} for f, n in zip(files, names)]})
+        except OSError as e:
+            log.info("couldn't tell the controls what's playing: %s", e)
         self._start(mpv_args(files, start, self.settings.get(), self.cfg, self.sock, title), title, track=True)
 
     def play_dvd(self) -> None:

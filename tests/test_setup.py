@@ -35,3 +35,20 @@ class DataDiskTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ControlsTests(unittest.TestCase):
+    LUA = SETUP.parent / "config/mpv/scripts/backseat-controls.lua"
+
+    def test_setup_installs_our_controls_and_takes_uosc_out(self):
+        setup = SETUP.read_text(encoding="utf-8")
+        self.assertIn("scripts/backseat-controls.lua", setup)
+        self.assertIn('rm -rf "$MPV_DIR/scripts/uosc"', setup)
+        self.assertNotIn("UOSC_URL", setup)
+
+    @unittest.skipUnless(shutil.which("luac") or shutil.which("luajit") or shutil.which("luac5.1"), "needs a Lua compiler")
+    def test_the_controls_script_parses(self):
+        tool = shutil.which("luac") or shutil.which("luac5.1")
+        args = [tool, "-p", str(self.LUA)] if tool else [shutil.which("luajit"), "-bl", str(self.LUA)]
+        r = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)

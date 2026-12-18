@@ -19,7 +19,8 @@ class FakePlayer:
     def __init__(self):
         self.calls = []
 
-    def play(self, files, start, title):
+    def play(self, files, start, title, info=None):
+        self.info = info
         self.calls.append(([f.name for f in files], title))
 
     def status(self):
