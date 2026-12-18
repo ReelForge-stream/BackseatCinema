@@ -25,6 +25,8 @@ class Config:
     home_ssids: list[str] = field(default_factory=list)
     # Never fill the drive past this much free space.
     min_free_gb: float = 5.0
+    # The shows live on their own drive (setup.sh --data-disk): if it isn't plugged in, don't download or play.
+    require_data_disk: bool = False
     timeout_seconds: float = 30.0
     # Player: mpv's hardware decoding (the Pi 5 decodes HEVC in hardware), the headphones sink setup.sh makes
     # (both Bluetooth transmitters), and the DVD drive.
@@ -69,6 +71,7 @@ def load(path: Path = DEFAULT_PATH) -> Config:
         player_name=str(player.get("name", "backseat")),
         home_ssids=[str(s) for s in sync.get("home_ssids", [])],
         min_free_gb=float(sync.get("min_free_gb", 5.0)),
+        require_data_disk=bool(player.get("require_data_disk", False)),
         timeout_seconds=float(sync.get("timeout_seconds", 30.0)),
         hwdec=str(playback.get("hwdec", "auto-safe")),
         audio_device=str(playback.get("audio_device", "pipewire/backseat_headphones")),

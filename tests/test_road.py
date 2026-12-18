@@ -181,6 +181,14 @@ class HotspotSyncTests(unittest.TestCase):
         ok = {"phoneData": "ask", "phoneDataOkUntil": time.time() + 3600}
         self.assertEqual(sync(self.cfg, ssid="Cade's iPhone", settings=ok, usage=self.usage).downloaded, ["Moon Camp"])
 
+    def test_nothing_downloads_when_the_shows_drive_is_missing(self):
+        self.fake.add("Moon Camp")
+        self.cfg.require_data_disk = True  # the temp folder's parent isn't a mount point
+        r = sync(self.cfg, ssid="Cade's iPhone", settings=AUTO, usage=self.usage)
+        self.assertTrue(r.away)
+        self.assertEqual(r.downloaded, [])
+        self.assertFalse(self.cfg.media_dir.exists())
+
     def test_at_home_posters_come_first_and_the_manifest_is_kept(self):
         self.cfg.server_url, self.cfg.away_url = self.fake.url, ""
         self.cfg.min_free_gb = 10**9  # no room for videos

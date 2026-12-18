@@ -46,7 +46,7 @@ from .config import Config, load
 from .kids import Kids, Turns
 from .network import DataUsage, Networks, Wifi
 from .player import MIN_RESUME, Player, Progress, Settings, dvd_inserted
-from .sync import CHUNK, Busy, ItemBusy, Library, Meter, Server, download, entry_for, norm_id, run_locked
+from .sync import CHUNK, Busy, ItemBusy, drive_missing, Library, Meter, Server, download, entry_for, norm_id, run_locked
 
 log = logging.getLogger("backseat.web")
 
@@ -184,6 +184,7 @@ class App:
             "dvd": self.dvd(self.cfg.dvd_device), "playing": self.player.status(),
             "kids": roster, "turn": turn,
             "net": {**self.net, "coming": len(coming)},
+            "driveMissing": drive_missing(self.cfg),
             "resume": self.resume_offer(keep, movies, show_list, turn),
         }
 

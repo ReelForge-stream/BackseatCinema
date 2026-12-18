@@ -288,7 +288,9 @@ function render() {
 
   const total = lib.shows.length + lib.movies.length;
   if (!total && !lib.dvd) {
-    main.innerHTML = `<div class="empty"><div><b>No shows yet 🚗</b>Pick shows at home on your Buddy (🚗 Road Trip).<br>They come into the car when it’s in the driveway.</div></div>`;
+    main.innerHTML = lib.driveMissing
+      ? `<div class="empty"><div><b>The shows are asleep 💤</b>Ask a grown-up to check the shows’ USB drive is plugged in,<br>then turn the car off and on again.</div></div>`
+      : `<div class="empty"><div><b>No shows yet 🚗</b>Pick shows at home on your Buddy (🚗 Road Trip).<br>They come into the car when it’s in the driveway.</div></div>`;
     return;
   }
   const kid = view.kid && view.kid !== 'all' ? view.kid : null;
