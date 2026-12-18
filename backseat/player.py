@@ -123,6 +123,8 @@ def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock:
         "--volume-max=100",
         f"--audio-delay={settings['audioDelayMs'] / 1000:.3f}",
         "--sub-auto=no",
+        # No subtitles, ever: not a show's own tracks (even one marked "default"), not a DVD's.
+        "--sid=no",
         "--osd-level=1",
         "--reset-on-next-file=start",
     ]
