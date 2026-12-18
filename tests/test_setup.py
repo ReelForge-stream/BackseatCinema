@@ -25,7 +25,7 @@ class DataDiskTests(unittest.TestCase):
             img = Path(d) / "drive.img"
             with open(img, "wb") as f:
                 f.truncate(64 * 1024 * 1024)
-            r = subprocess.run(["sfdisk", "-q", "--label", "gpt", str(img)], input=self.script(), text=True, capture_output=True)
+            r = subprocess.run(["sfdisk", "-q", "--wipe-partitions", "always", "--label", "gpt", str(img)], input=self.script(), text=True, capture_output=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             dump = subprocess.run(["sfdisk", "--dump", str(img)], text=True, capture_output=True, check=True).stdout
             parts = [line for line in dump.splitlines() if line.startswith(str(img))]
