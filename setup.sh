@@ -15,7 +15,7 @@
 #   --dvd-css          also install libdvdcss, which most store-bought DVDs need (whether that's legal depends on where you live)
 #   --no-kiosk         don't take over the screen (for trying the sync on a Pi you use for other things)
 #   --netbird          join your NetBird network (asked the first time anyway); --no-netbird never asks
-#   --data-disk DEV    ERASE a USB drive (e.g. /dev/sda) and keep the shows on it instead of the SD card
+#   --data-disk DEV    ERASE a USB drive (e.g. /dev/sda: an M.2 drive in a USB enclosure) and keep the shows on it
 #   --read-only        protect the system from the car cutting power (needs the shows on their own drive or partition)
 #   --writable         turn that protection off again
 set -euo pipefail
@@ -194,6 +194,11 @@ text = re.sub(r"(?m)^(url = .*)$", lambda m: m.group(1) + "\n" + line, text, cou
 open(p, "w", encoding="utf-8").write(text)
 PY
   fi
+fi
+
+# Shows on their own drive: the player won't download or play without it (so nothing lands on the SD card).
+if findmnt -n "$MEDIA_ROOT" >/dev/null && ! grep -q '^require_data_disk' "$CONF_DIR/backseat.toml"; then
+  sed -i 's|^\(media_dir = .*\)$|\1\nrequire_data_disk = true|' "$CONF_DIR/backseat.toml"
 fi
 
 if [[ ! -s "$CONF_DIR/reelforge.key" ]]; then

@@ -268,6 +268,12 @@ def entry_for(item: dict) -> dict:
     return e
 
 
+def drive_missing(cfg: Config) -> bool:
+    """The shows' own drive (setup.sh --data-disk) isn't plugged in. Then nothing downloads: it would land on the SD
+    card, or with read-only protection in memory, and be gone at the next start."""
+    return cfg.require_data_disk and not os.path.ismount(cfg.media_dir.parent)
+
+
 def write_if_changed(path: Path, data) -> None:
     """The sync runs every 2 minutes; leave the SD card alone when nothing changed."""
     try:
@@ -303,6 +309,10 @@ def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, che
     from .network import DataUsage, Networks, phone_data_allowed
 
     result = Result()
+    if drive_missing(cfg):
+        log.warning("the shows' drive isn't plugged in (%s isn't mounted); skipping", cfg.media_dir.parent)
+        result.away = True
+        return result
     place = "home"
     if check_ssid:
         net = ssid if ssid is not None else current_ssid()
@@ -409,6 +419,9 @@ def run_locked(cfg: Config, check_ssid: bool = True, server: Server | None = Non
     Returns None when it didn't run (not on home Wi-Fi is a run; ReelForge not answering is recorded and re-raised)."""
     import time
 
+    if drive_missing(cfg):
+        log.warning("the shows' drive isn't plugged in (%s isn't mounted); skipping", cfg.media_dir.parent)
+        return None
     cfg.media_dir.mkdir(parents=True, exist_ok=True)
     status = cfg.media_dir / "sync-status.json"
     with open(cfg.media_dir / ".sync.lock", "w") as lock:

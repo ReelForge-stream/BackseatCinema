@@ -14,6 +14,8 @@ api_key_file = "/etc/backseat/reelforge.key"
 name = "backseat"
 # The writable media partition: shows, posters and library.json.
 media_dir = "/srv/backseat/media"
+# setup.sh --data-disk sets this: the shows' drive must be plugged in for anything to download or play.
+# require_data_disk = true
 
 [sync]
 # Home Wi-Fi: download everything here (the driveway). Other networks count as phone hotspots: only this trip's

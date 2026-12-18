@@ -124,9 +124,11 @@ stops, and the show resumes from there later.
 read-only protection, the system can't change at all while it runs; anything written goes to memory and is gone at
 the next start. Shows, settings and Wi-Fi networks added on the screen live on their own drive, which stays writable.
 
-1. Give the shows their own drive: a USB flash drive or SSD in the free blue USB port (the DVD drive takes the other
-   one, the transmitters the black ones). `sudo ./setup.sh --data-disk /dev/sda` (check the name with `lsblk`;
-   **erases that drive**, and asks you to type ERASE). The SD card then only holds the system, read-only.
+1. Give the shows their own drive: an M.2 drive in a USB enclosure (or a USB flash drive) straight into a blue
+   USB 3 port, not the hub; the powered hub takes the other blue port for the DVD drive and touch, the transmitters
+   the black ones. `sudo ./setup.sh --data-disk /dev/sda` (check the name with `lsblk`;
+   **erases that drive**, and asks you to type ERASE). The SD card then only holds the system, read-only. If the drive
+   isn't plugged in at start, nothing downloads and the screen says the shows are asleep, so nothing lands on the card.
 2. `sudo ./setup.sh --read-only`, then `sudo reboot`. Turn it off with `sudo ./setup.sh --writable` and a restart.
 
 With protection on, `sudo backseat-update` turns it off, restarts, updates, turns it back on and restarts again (a few
