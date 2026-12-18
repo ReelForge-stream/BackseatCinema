@@ -57,6 +57,18 @@ class NetworkTests(unittest.TestCase):
         self.assertFalse(phone_data_allowed({"phoneData": "ask", "phoneDataOkUntil": 0}))
         self.assertTrue(phone_data_allowed({"phoneData": "ask", "phoneDataOkUntil": time.time() + 60}))
 
+    def test_unchanged_files_arent_rewritten(self):
+        from backseat.sync import write_if_changed
+
+        f = Path(self.tmp.name) / "m.json"
+        write_if_changed(f, {"items": [1]})
+        before = f.stat().st_mtime_ns
+        time.sleep(0.02)
+        write_if_changed(f, {"items": [1]})
+        self.assertEqual(f.stat().st_mtime_ns, before)
+        write_if_changed(f, {"items": [2]})
+        self.assertNotEqual(f.stat().st_mtime_ns, before)
+
     def test_nmcli_escapes(self):
         self.assertEqual(split_terse(r"yes:Cade\:s iPhone:70"), ["yes", "Cade:s iPhone", "70"])
 

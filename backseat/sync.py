@@ -268,6 +268,16 @@ def entry_for(item: dict) -> dict:
     return e
 
 
+def write_if_changed(path: Path, data) -> None:
+    """The sync runs every 2 minutes; leave the SD card alone when nothing changed."""
+    try:
+        if json.loads(path.read_text(encoding="utf-8")) == data:
+            return
+    except (OSError, ValueError):
+        pass
+    write_json(path, data)
+
+
 class Meter:
     """Counts phone data as it comes down, writing it out every 16 MB so a power cut loses little."""
 
@@ -320,7 +330,7 @@ def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, che
     manifest = server.manifest()
     wanted = {norm_id(i["itemId"]): i for i in manifest.get("items", [])}
     # The picker shows what's still coming (and can play it while it downloads), even offline.
-    write_json(lib.root / "manifest.json", {"items": list(wanted.values()), "pending": manifest.get("pending", 0)})
+    write_if_changed(lib.root / "manifest.json", {"items": list(wanted.values()), "pending": manifest.get("pending", 0)})
     if "kids" in manifest:  # names and colours for "Who's picking?" (ReelForge 1.1.5 and newer)
         from .kids import Kids
 

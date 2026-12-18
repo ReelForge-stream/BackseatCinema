@@ -12,7 +12,7 @@ import re
 import threading
 from pathlib import Path
 
-from .sync import write_json
+from .sync import write_if_changed
 
 PALETTE = ["#4cc2ff", "#ff8fc7", "#3ddc97", "#ffc83d", "#c3a6ff", "#ffab6b"]
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -53,7 +53,7 @@ class Kids:
             seen.add(kid.lower())
             out.append({"id": kid.lower(), "name": clean_name(k.get("name")), "color": clean_color(k.get("color"))})
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        write_json(self.path, out)
+        write_if_changed(self.path, out)
 
     def roster(self, entries: dict[str, dict]) -> list[dict]:
         """Every kid with a show on the player, named and coloured, with how many shows they picked."""
@@ -104,7 +104,7 @@ class Turns:
         with self._lock:
             d = self._read()
             d["playing"] = picker
-            write_json(self.path, d)
+            write_if_changed(self.path, d)
 
     def finished(self, ids: list[str], title: str, next_episode: dict | None, episode: bool = False) -> dict:
         """A show played to the end: the turn passes to the kid after whoever picked it."""
@@ -118,5 +118,5 @@ class Turns:
             d["seq"] = int(d.get("seq") or 0) + 1
             d["ended"] = {"seq": d["seq"], "title": title, "episode": episode, "by": picker, "next": up, "nextEpisode": next_episode}
             d["playing"] = None
-            write_json(self.path, d)
+            write_if_changed(self.path, d)
             return d["ended"]

@@ -15,7 +15,7 @@
 #   --dvd-css          also install libdvdcss, which most store-bought DVDs need (whether that's legal depends on where you live)
 #   --no-kiosk         don't take over the screen (for trying the sync on a Pi you use for other things)
 #   --netbird          join your NetBird network (asked the first time anyway); --no-netbird never asks
-#   --data-disk DEV    ERASE a drive (e.g. /dev/sda, or /dev/nvme0n1 when booting from the SD card) and keep the shows on it
+#   --data-disk DEV    ERASE a USB drive (e.g. /dev/sda) and keep the shows on it instead of the SD card
 #   --read-only        protect the system from the car cutting power (needs the shows on their own drive or partition)
 #   --writable         turn that protection off again
 set -euo pipefail
@@ -240,6 +240,18 @@ printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl reboot\n' "$USER_NAME" > "$SU
 chmod 440 "$SUDOERS.tmp"
 if visudo -cf "$SUDOERS.tmp" >/dev/null; then mv "$SUDOERS.tmp" "$SUDOERS"; else rm -f "$SUDOERS.tmp"; warn "Couldn't add the Restart Pi permission."; fi
 
+# ---------- Go easy on the SD card ----------
+# Everything runs from a microSD card, which wears with every write: no swap file (8 GB of memory is plenty)
+# and a cap on the system log.
+if systemctl list-unit-files dphys-swapfile.service >/dev/null 2>&1 && systemctl is-enabled dphys-swapfile.service >/dev/null 2>&1; then
+  dphys-swapfile swapoff >/dev/null 2>&1 || true
+  systemctl disable --now dphys-swapfile.service >/dev/null 2>&1 || true
+  echo "Turned off the swap file (saves the SD card)."
+fi
+install -d /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=100M\n' > /etc/systemd/journald.conf.d/backseat.conf
+systemctl restart systemd-journald 2>/dev/null || true
+
 # ---------- Wi-Fi from the car screen ----------
 # Grown-ups → Wi-Fi joins, adds and forgets networks through NetworkManager, as the backseat user.
 install -m 644 "$SRC/config/polkit/50-backseat-wifi.rules" /etc/polkit-1/rules.d/50-backseat-wifi.rules
@@ -279,8 +291,8 @@ if [[ "$READ_ONLY" == "on" ]]; then
   say "Read-only protection"
   if ! findmnt -n "$MEDIA_ROOT" >/dev/null; then
     warn "Not turned on: the shows live on the system drive, and read-only mode would wipe them at every restart."
-    warn "Give them a drive of their own first: boot from an SD card and run sudo ./setup.sh --data-disk /dev/nvme0n1"
-    warn "(or a USB drive), then run sudo ./setup.sh --read-only."
+    warn "Give them a drive of their own first: a USB flash drive or SSD in the free blue USB port, then"
+    warn "sudo ./setup.sh --data-disk /dev/sda (check the name with lsblk), then sudo ./setup.sh --read-only."
   else
     # Wi-Fi networks added on the car screen are kept on the shows' drive, where they survive restarts.
     install -d -m 700 "$MEDIA_ROOT/network"
