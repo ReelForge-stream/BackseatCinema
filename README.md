@@ -157,7 +157,7 @@ Grown-ups → *Set up headphones*; from a console, `wpctl status` should show bo
 | `player.media_dir` | `/srv/backseat/media` | Where shows go |
 | `sync.home_ssids` | `[]` | Home Wi-Fi: everything downloads here; other networks count as phone hotspots. Empty: every network is home |
 | `sync.min_free_gb` | `5` | Space always left free |
-| `playback.hwdec` | `auto-safe` | mpv hardware decoding |
+| `playback.hwdec` | `no` | mpv video decoding. `no` = the CPU (plays 720p easily). The Pi's HEVC hardware (`auto-safe`, `drm`) showed a blue screen with sound under the kiosk |
 | `playback.audio_device` | `pipewire/backseat_headphones` | Where the sound goes |
 | `playback.dvd_device` | `/dev/sr0` | The DVD drive |
 | `playback.transmitters` | `2` | Bluetooth transmitters the headphones screen expects |

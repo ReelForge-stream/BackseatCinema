@@ -30,7 +30,7 @@ class Config:
     timeout_seconds: float = 30.0
     # Player: mpv's hardware decoding (the Pi 5 decodes HEVC in hardware), the headphones sink setup.sh makes
     # (both Bluetooth transmitters), and the DVD drive.
-    hwdec: str = "auto-safe"
+    hwdec: str = "no"
     audio_device: str = "pipewire/backseat_headphones"
     dvd_device: str = "/dev/sr0"
     # How many Bluetooth transmitters the headphones screen expects (a missing one shows as "not found").
@@ -38,6 +38,17 @@ class Config:
     # The show picker's local web server (only the Pi's own browser uses it).
     web_port: int = 8770
 
+
+
+def _hwdec(value) -> str:
+    """mpv's video decoding. "no" (the Pi's CPU) unless a grown-up set something else.
+
+    The old default, "auto-safe", used the Pi 5's HEVC decoder, and under the kiosk (Wayland) mpv couldn't put its
+    frames on the screen: a blue screen with the sound playing. The car copies are 720p, which the Pi 5's CPU plays
+    easily, so the old default now means "no". Set "drm" (or another mpv --hwdec value) here to try the hardware.
+    """
+    v = str(value or "no").strip()
+    return "no" if v in ("", "auto-safe") else v
 
 def load(path: Path = DEFAULT_PATH) -> Config:
     with open(path, "rb") as f:
@@ -73,7 +84,7 @@ def load(path: Path = DEFAULT_PATH) -> Config:
         min_free_gb=float(sync.get("min_free_gb", 5.0)),
         require_data_disk=bool(player.get("require_data_disk", False)),
         timeout_seconds=float(sync.get("timeout_seconds", 30.0)),
-        hwdec=str(playback.get("hwdec", "auto-safe")),
+        hwdec=_hwdec(playback.get("hwdec")),
         audio_device=str(playback.get("audio_device", "pipewire/backseat_headphones")),
         dvd_device=str(playback.get("dvd_device", "/dev/sr0")),
         transmitters=max(1, min(6, int(playback.get("transmitters", 2)))),

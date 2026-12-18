@@ -160,6 +160,18 @@ class PlayerRuleTests(unittest.TestCase):
         self.assertIn("--start=95.0", a)
         self.assertIn("--reset-on-next-file=start", a)  # only the first episode resumes
         self.assertEqual(a[-3:], ["--", "/m/a.mp4", "/m/b.mp4"])
+        # The CPU decodes: the Pi 5's HEVC hardware gave a blue screen with sound under the kiosk.
+        self.assertIn("--hwdec=no", a)
+        self.assertIn("--log-file=/run/backseat-mpv.log", a)
+
+    def test_old_hwdec_default_now_means_the_cpu(self):
+        from backseat.config import load
+        conf = self.dir / "b.toml"
+        for written, used in (('"auto-safe"', "no"), ('""', "no"), ('"drm"', "drm")):
+            conf.write_text(f'[reelforge]\nurl = "http://x"\napi_key = "k"\n[playback]\nhwdec = {written}\n', encoding="utf-8")
+            self.assertEqual(load(conf).hwdec, used)
+        conf.write_text('[reelforge]\nurl = "http://x"\napi_key = "k"\n', encoding="utf-8")
+        self.assertEqual(load(conf).hwdec, "no")
 
     def test_dvd_command(self):
         a = dvd_args({"audioDelayMs": 0, "maxVolume": 70}, self.cfg, Path("/run/s.sock"))
