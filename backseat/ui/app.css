@@ -29,6 +29,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.2re
 .chip.on { background: var(--sun); color: var(--bg); border-color: var(--sun); }
 .chip.dvd { background: #e8e9ff; color: var(--bg); border-color: #e8e9ff; }
 
+.scroll, .eps, .hp-try, .sheet, .wf-list, .wf-scan { touch-action: pan-y; overscroll-behavior: contain; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 2rem; scrollbar-width: none; }
 .scroll::-webkit-scrollbar { display: none; }
 .grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1.2rem; }
@@ -45,6 +46,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.2re
 .show { display: flex; gap: 2.2rem; min-height: 0; flex: 1; }
 .show .poster { width: 18rem; flex: none; border-radius: 1.6rem; overflow: hidden; align-self: flex-start; }
 .show .side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1.1rem; min-height: 0; }
+/* The back button, name and Play keep their size; the episode list takes what's left and scrolls. */
+.show .side > :not(.eps) { flex: none; }
+.show .eps { flex: 1; }
 .back { align-self: flex-start; height: 3.4rem; padding: 0 1.4rem 0 1rem; border-radius: 1.7rem; background: var(--card2); font-family: Fredoka, sans-serif; font-weight: 600; font-size: 1.3rem; display: flex; align-items: center; gap: 0.5rem; }
 .back svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .show h2 { font-size: 3rem; line-height: 1.05; }
