@@ -34,3 +34,8 @@ dvd_device = "/dev/sr0"
 # Bluetooth transmitters plugged into the Pi, two headphones each (the headphones screen expects this many).
 transmitters = 2
 web_port = 8770
+
+[games]
+# Car games: your family's game site (the Family Game Launcher). Pair the car once in Grown-ups → Car games with
+# a code from the site's Family page. You can also type the address there instead of setting it here.
+# url = "https://games.example.com"

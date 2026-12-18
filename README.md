@@ -87,6 +87,10 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
 - **Shows still coming:** everything the kids picked is on the screen even if it isn't downloaded yet. *Watch now* or
   *Coming · 45%* plays while it comes down; *Ready at home* waits for home Wi-Fi (no internet, or not enough phone data
   left today). A show ReelForge is still converting doesn't show until it's ready.
+- **Games** (🎲): turn-based family games for the touch screen, played with no internet: tap who's playing (plus
+  robots), and an *It's Milo's turn!* cover passes the screen between kids. Every move is saved; finished games go
+  to the family's game site when the car is online. Pair once in Grown-ups → *Car games*. See
+  [docs/CAR_GAMES.md](docs/CAR_GAMES.md).
 - **DVD:** put a disc in the USB drive and a *Play the DVD* button appears.
 - **Grown-ups:** hold the 🔒 for 3 seconds: headphones, the loudest the headphones can go, *Sync now* and storage.
 - **Headphones** (Grown-ups → *Set up headphones*): each transmitter, plugged in or not, with its two headphones
@@ -163,6 +167,7 @@ Grown-ups → *Set up headphones*; from a console, `wpctl status` should show bo
 | `playback.transmitters` | `2` | Bluetooth transmitters the headphones screen expects |
 | `reelforge.away_url` | empty | ReelForge from anywhere (https), for phone hotspots; empty = home only |
 | `playback.web_port` | `8770` | The show picker's port (on the Pi only) |
+| `games.url` | empty | The family game site, filled in when you pair (Grown-ups → *Car games*); see [docs/CAR_GAMES.md](docs/CAR_GAMES.md) |
 
 Lip sync and the volume cap are set on the screen (grown-ups) and kept in `/srv/backseat/media/settings.json`.
 

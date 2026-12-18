@@ -410,6 +410,23 @@ def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, che
     return result
 
 
+def sync_games(cfg: Config, check_ssid: bool = True) -> None:
+    """Car games, after the shows (whether or not ReelForge answered): finished games go to the game site on any
+    network; new game builds come at home only. Never stops the show sync."""
+    from .games import Games
+    from .network import Networks
+
+    place = Networks(cfg).where(current_ssid())
+    if place == "offline":
+        if check_ssid:
+            return
+        place = "home"  # "Sync now" with no Wi-Fi (a cable): try anyway
+    try:
+        Games(cfg.media_dir, cfg.games_url).sync(home=place == "home")
+    except Exception as e:  # recorded for the grown-ups where it can be; the shows keep syncing
+        log.warning("car games: %s", e)
+
+
 class Busy(Exception):
     """Another sync (the timer, or Sync now on the grown-ups screen) is already running."""
 
@@ -434,6 +451,8 @@ def run_locked(cfg: Config, check_ssid: bool = True, server: Server | None = Non
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             write_json(status, {"at": time.time(), "ok": False, "error": f"ReelForge not reachable: {e}"})
             raise
+        finally:
+            sync_games(cfg, check_ssid)
         if r.away:
             return r  # keep the last real sync's status on screen
         write_json(status, {
