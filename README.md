@@ -16,7 +16,7 @@ FamilyHub buddy screens ──picks──▶ ReelForge (Car Trip) ──720p HEV
 |---|---|
 | Car Trip sync (download picks, resume, SHA-256 check, delete unpicked, report back) | ✅ |
 | Show picker (full-screen touch UI, kiosk via `cage` + Chromium, keep watching, next episode) | ✅ this release |
-| Player (mpv with big touch controls, hardware HEVC, one PipeWire output to both Bluetooth transmitters, lip-sync offset, volume cap) | ✅ this release |
+| Player (mpv with our own big touch controls, one PipeWire output to both Bluetooth transmitters, lip-sync offset, volume cap) | ✅ this release |
 | DVD playback (mpv + libdvdnav; libdvdcss optional) | ✅ this release |
 | One-command setup and update (`setup.sh`, `backseat-update`) | ✅ this release |
 | ReelForge Car Trip API | ✅ ReelForge 1.1.3 |
@@ -41,8 +41,8 @@ Every 2 minutes (and 1 minute after boot) `backseat-sync`:
 
 It never fills the drive past `min_free_gb`. It uses only Python's standard library, so there's nothing to `pip install`.
 
-The copies are 720p HEVC (8-bit Main), which the Pi 5 decodes in hardware, at about 0.75 GB an hour. Each kid can pick 15 hours (set in ReelForge),
-so two kids need roughly 25 GB of the 128 GB microSD card (about 110 GB is free for shows: some 140 hours).
+The copies are 720p HEVC (8-bit Main), which the Pi 5's CPU plays easily, at about 0.75 GB an hour. Each kid can pick 45 hours (set in ReelForge),
+so three kids' full picks come to about 100 GB, on the USB M.2 drive (`setup.sh --data-disk`).
 
 ## Install
 
@@ -81,7 +81,7 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
   partway doesn't pass the turn. Grown-ups → *Take turns: On/Off* (off: episodes play on, as before).
 - **Picking:** tap a show or movie. A show opens its episodes with one big button: *Play* or *Keep watching · Episode N*.
   Episodes play on into the next one.
-- **Watching:** tap the picture to pause; the ✕ at the top goes back to the picker. Shows resume where they stopped.
+- **Watching:** tap the show and big buttons come up (they hide after 5 seconds): **Exit** top left (it asks "Stop the show?" first, so a bump can't end it), play/pause, back and forward 10 seconds, the timeline (tap to jump), volume, Episodes and the next episode. Shows resume where they stopped.
 - **After a stop:** when the car comes back on, the screen asks *Keep watching Rocket Pups?* (anything watched in the
   last 6 hours that isn't finished). One tap carries on, for the kid who picked it.
 - **Shows still coming:** everything the kids picked is on the screen even if it isn't downloaded yet. *Watch now* or

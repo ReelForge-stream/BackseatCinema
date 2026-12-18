@@ -21,7 +21,8 @@ class FakePlayer:
     def __init__(self):
         self.calls = []
 
-    def play(self, files, start, title):
+    def play(self, files, start, title, info=None):
+        self.info = info
         self.calls.append(("play", [f.name for f in files], start, title))
 
     def play_dvd(self):
@@ -105,6 +106,29 @@ class PickerTests(unittest.TestCase):
         status, body = self.post("/api/play", {"id": EP2})
         self.assertEqual(status, 200)
         self.assertEqual(self.player.calls[-1], ("play", [f"{EP2}.mp4", f"{EP3}.mp4"], 0.0, "Rocket Pups"))
+        # The controls show the show's name and each episode's number and name.
+        self.assertEqual(self.player.info, [
+            {"title": "Rocket Pups", "subtitle": "Episode 2 · Moon Pancakes"},
+            {"title": "Rocket Pups", "subtitle": "Episode 3 · The Comet Chase"},
+        ])
+
+    def test_episode_names_drop_the_series_and_number_reelforge_puts_in_front(self):
+        from backseat.web import episode_name
+        e = {"seriesName": "Phineas and Ferb", "kind": "episode", "episode": 1}
+        self.assertEqual(episode_name({**e, "title": "Phineas and Ferb S05E01 · Summer Block Buster"}), "Summer Block Buster")
+        self.assertEqual(episode_name({**e, "title": "Phineas and Ferb S05E01"}), "")
+        self.assertEqual(episode_name({**e, "title": "Summer Block Buster"}), "Summer Block Buster")
+        self.assertEqual(self.app.now_info({**e, "title": "Phineas and Ferb S05E01"}), {"title": "Phineas and Ferb", "subtitle": "Episode 1"})
+        self.assertEqual(self.app.now_info({"kind": "movie", "title": "Moon Camp"}), {"title": "Moon Camp", "subtitle": ""})
+
+    def test_the_player_tells_the_controls_what_each_file_is(self):
+        from backseat.player import Player, Progress, Settings, now_path
+        launched = []
+        p = Player(self.cfg, Settings(Path(self.tmp.name) / "s.json"), Progress(Path(self.tmp.name) / "p.json"), Path(self.tmp.name), launch=lambda a: launched.append(a) or None)
+        p.play([Path("/m/a.mp4"), Path("/m/b.mp4")], 0, "Rocket Pups", [{"title": "Rocket Pups", "subtitle": "Episode 1 · Blast Off!"}, {"title": "Rocket Pups", "subtitle": "Episode 2 · Moon Pancakes"}])
+        now = json.loads(now_path(p.sock).read_text(encoding="utf-8"))
+        self.assertEqual(now["items"][1], {"path": "/m/b.mp4", "title": "Rocket Pups", "subtitle": "Episode 2 · Moon Pancakes"})
+        self.assertIn(f"--script-opts=backseat-now={now_path(p.sock)}", launched[0])
 
     def test_resumes_a_few_seconds_before_where_they_stopped(self):
         self.app.progress.save(MOVIE, 1800, 5040)

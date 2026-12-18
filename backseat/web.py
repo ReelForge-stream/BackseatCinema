@@ -59,6 +59,19 @@ def _sort_key(e: dict):
     return (e.get("season") if e.get("season") is not None else 999, e.get("episode") if e.get("episode") is not None else 999, e.get("title") or "")
 
 
+
+def episode_name(e: dict) -> str:
+    """An episode's own name. ReelForge titles episodes "Series S05E01 · Name"; the screen already shows the
+    series and the number, so that part goes ("Phineas and Ferb S05E01 · Summer Block Buster" → "Summer Block Buster")."""
+    title = (e.get("title") or "").strip()
+    series = (e.get("seriesName") or "").strip()
+    if series and title.lower().startswith(series.lower()):
+        if " · " in title:
+            return title.split(" · ", 1)[1].strip()
+        rest = title[len(series):].strip()
+        return "" if re.fullmatch(r"S\d+E\d+(-E?\d+)?", rest, re.I) else rest
+    return title
+
 class App:
     def __init__(self, cfg: Config, player: Player | None = None, dvd=dvd_inserted, audio: Audio | None = None, reboot=reboot, wifi: Wifi | None = None):
         self.cfg = cfg
@@ -118,6 +131,17 @@ class App:
     def poster(self, item_id: str) -> str | None:
         return f"/posters/{item_id}.jpg" if self.lib.poster(item_id).exists() else None
 
+    @staticmethod
+    def now_info(e: dict) -> dict:
+        """What the player's controls show for one file: the show, and "Episode 4 · Name" for an episode."""
+        if e.get("kind") != "episode":
+            return {"title": e.get("title") or "", "subtitle": ""}
+        bits = [f"Episode {e['episode']}"] if e.get("episode") is not None else []
+        name = episode_name(e)
+        if name:
+            bits.append(name)
+        return {"title": e.get("seriesName") or name or "", "subtitle": " · ".join(bits)}
+
     def card(self, e: dict, prog: dict) -> dict:
         p = prog.get(e["itemId"]) or {}
         dur = float(p.get("dur") or e.get("durationSeconds") or 0)
@@ -125,7 +149,7 @@ class App:
         started = not p.get("watched") and pos >= MIN_RESUME
         return {
             "id": e["itemId"],
-            "title": e.get("title") or "",
+            "title": episode_name(e) if e.get("kind") == "episode" else (e.get("title") or ""),
             "season": e.get("season"),
             "episode": e.get("episode"),
             "minutes": round(float(e.get("durationSeconds") or 0) / 60),
@@ -320,11 +344,15 @@ class App:
             eps = sorted((x for x in entries.values() if x.get("kind") == "episode" and (x.get("seriesId") or x.get("seriesName")) == key), key=_sort_key)
             ids = [x["itemId"] for x in eps]
             # With turns on, one episode at a time: when it ends, the next kid picks (or everyone watches the next one).
-            files = [self.lib.video(i) for i in ids[ids.index(item_id):]][: 1 if turns else None]
+            chosen = ids[ids.index(item_id):][: 1 if turns else None]
+            files = [self.lib.video(i) for i in chosen]
+            info = [self.now_info(entries[i]) for i in chosen]
             title = e.get("seriesName") or title
+        else:
+            info = [self.now_info(e)]
         start = self.progress.resume_at(item_id)
         self.turns.started(kid if isinstance(kid, str) and kid in {k["id"] for k in self.kids.roster(entries)} else None)
-        self.player.play(files, start, title)
+        self.player.play(files, start, title, info)
         return {"playing": True, "title": title, "resumed": start > 0}
 
     def play_coming(self, item_id: str, kid: str | None) -> dict:
@@ -338,7 +366,7 @@ class App:
         self.start_download(item)
         title = item.get("seriesName") or item.get("title") or ""
         self.turns.started(kid if isinstance(kid, str) and kid in {k["id"] for k in self.kids.roster({**self.coming(), **self.entries()})} else None)
-        self.player.play([f"http://127.0.0.1:{self.cfg.web_port}/stream/{item_id}.mp4"], self.progress.resume_at(item_id), title)
+        self.player.play([f"http://127.0.0.1:{self.cfg.web_port}/stream/{item_id}.mp4"], self.progress.resume_at(item_id), title, [self.now_info(item)])
         return {"playing": True, "title": title, "resumed": False, "streaming": True}
 
     # ---------- Wi-Fi ----------

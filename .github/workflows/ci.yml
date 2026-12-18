@@ -28,3 +28,4 @@ jobs:
       - run: shellcheck -S warning setup.sh install.sh bin/backseat-session bin/backseat-update
       - run: bash -n setup.sh && bash -n bin/backseat-update && sh -n bin/backseat-session
       - run: for f in backseat/ui/*.js; do node --check "$f"; done
+      - run: sudo apt-get install -y -qq lua5.1 >/dev/null && luac5.1 -p config/mpv/scripts/*.lua

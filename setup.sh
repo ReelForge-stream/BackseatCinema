@@ -25,7 +25,6 @@ CONF_DIR=/etc/backseat
 MEDIA_ROOT=/srv/backseat
 USER_NAME=backseat
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-UOSC_URL=https://github.com/tomasklaen/uosc/releases/latest/download/uosc.zip
 
 DVD_CSS=0
 KIOSK=1
@@ -237,24 +236,11 @@ say "Setting up the player"
 MPV_DIR="$HOME_DIR/.config/mpv"
 install -d -o "$USER_NAME" -g "$USER_NAME" "$MPV_DIR" "$MPV_DIR/script-opts" "$MPV_DIR/scripts"
 install -o "$USER_NAME" -g "$USER_NAME" -m 644 "$SRC/config/mpv/mpv.conf" "$SRC/config/mpv/input.conf" "$MPV_DIR/"
-install -o "$USER_NAME" -g "$USER_NAME" -m 644 "$SRC/config/mpv/uosc.conf" "$MPV_DIR/script-opts/uosc.conf"
-if [[ ! -d "$MPV_DIR/scripts/uosc" ]]; then
-  tmp="$(mktemp -d)"
-  if curl -fsSL "$UOSC_URL" -o "$tmp/uosc.zip" && unzip -q -o "$tmp/uosc.zip" -d "$tmp/uosc"; then
-    cp -r "$tmp/uosc/"* "$MPV_DIR/"
-    chown -R "$USER_NAME:$USER_NAME" "$MPV_DIR"
-    echo "Installed uosc (touch controls)."
-  else
-    warn "Couldn't download uosc. The player uses mpv's own controls instead; run setup again when online."
-  fi
-  rm -rf "$tmp"
-fi
-if [[ ! -d "$MPV_DIR/scripts/uosc" ]]; then
-  # No uosc: turn mpv's built-in controls back on, bigger.
-  sed -i 's/^osc=no/osc=yes/' "$MPV_DIR/mpv.conf"
-  printf 'scalefullscreen=2.5\nhidetimeout=2500\n' > "$MPV_DIR/script-opts/osc.conf"
-  chown "$USER_NAME:$USER_NAME" "$MPV_DIR/script-opts/osc.conf"
-fi
+# Our own big touch controls (Exit, play/pause, ±10 s, timeline, volume, next episode). They replace uosc, which
+# earlier versions downloaded: take it out, or both would draw.
+install -o "$USER_NAME" -g "$USER_NAME" -m 644 "$SRC/config/mpv/scripts/backseat-controls.lua" "$MPV_DIR/scripts/backseat-controls.lua"
+rm -rf "$MPV_DIR/scripts/uosc" "$MPV_DIR/script-opts/uosc.conf" "$MPV_DIR/script-opts/osc.conf" "$MPV_DIR/fonts/uosc_icons.otf" "$MPV_DIR/fonts/uosc_textures.ttf"
+sed -i 's/^osc=yes/osc=no/' "$MPV_DIR/mpv.conf"
 
 # ---------- Restart button ----------
 # The headphones screen's "Restart Pi" button: the backseat user may run exactly this one command as root.
