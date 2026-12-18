@@ -533,3 +533,60 @@ setInterval(() => {
 }, 30000);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 load();
+
+// ---------- Drag to scroll ----------
+// Many portable touchscreens tell the Pi they're a mouse, so a finger dragging a list is a mouse drag and nothing
+// scrolls (the episodes of a long season were stuck). For a mouse-like pointer we scroll the list ourselves, with a
+// little glide after letting go. A drag is never a tap, so scrolling can't start a show. Real touch scrolls natively.
+(() => {
+  const LISTS = '.scroll, .eps, .hp-try, .sheet, .wf-list, .wf-scan';
+  const START = 10; // px before a press becomes a drag
+  let drag = null;
+  let dragged = false;
+  let gliding = 0;
+
+  document.addEventListener('pointerdown', (e) => {
+    dragged = false;
+    cancelAnimationFrame(gliding);
+    if (e.pointerType === 'touch') return;
+    const el = e.target.closest(LISTS);
+    if (!el || el.scrollHeight <= el.clientHeight + 1) return;
+    drag = { el, id: e.pointerId, y: e.clientY, top: el.scrollTop, lastY: e.clientY, lastT: performance.now(), v: 0 };
+  }, true);
+
+  document.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y;
+    if (!dragged && Math.abs(dy) < START) return;
+    dragged = true;
+    drag.el.scrollTop = drag.top - dy;
+    const now = performance.now();
+    drag.v = (drag.lastY - e.clientY) / Math.max(1, now - drag.lastT); // px per ms
+    drag.lastY = e.clientY;
+    drag.lastT = now;
+  }, true);
+
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { el, lastT } = drag;
+    let v = performance.now() - lastT > 100 ? 0 : drag.v * 16; // px per frame; a held finger doesn't glide
+    drag = null;
+    if (!dragged || Math.abs(v) < 1) return;
+    const step = () => {
+      el.scrollTop += v;
+      v *= 0.94;
+      if (Math.abs(v) > 0.5) gliding = requestAnimationFrame(step);
+    };
+    gliding = requestAnimationFrame(step);
+  };
+  document.addEventListener('pointerup', end, true);
+  document.addEventListener('pointercancel', end, true);
+
+  // The click a drag ends with isn't a tap on whatever was under the finger.
+  document.addEventListener('click', (e) => {
+    if (!dragged) return;
+    dragged = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+})();
