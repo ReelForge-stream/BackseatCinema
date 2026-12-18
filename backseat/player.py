@@ -242,6 +242,7 @@ class Player:
         """Saves where the kid is every few seconds; a file that changes to the next one was watched to the end."""
         mpv = Mpv(self.sock)
         last: tuple[str, float, float] | None = None
+        saved_at = 0.0
         while proc.poll() is None:
             time.sleep(self.poll_seconds)
             path = mpv.get("path")
@@ -252,8 +253,12 @@ class Player:
             item_id = Path(path).stem
             if last and last[0] != item_id:
                 self.progress.save(last[0], last[2], last[2], watched=True)  # moved on to the next episode
+                saved_at = 0.0
             last = (item_id, float(pos), float(dur or 0))
-            self.progress.save(*last)
+            # Every SAVE_EVERY seconds: the SD card wears with each write, and resuming steps back 5 s anyway.
+            if time.monotonic() - saved_at >= SAVE_EVERY:
+                self.progress.save(*last)
+                saved_at = time.monotonic()
         if last:
             self.progress.save(*last)
         if last and self.on_end:
@@ -263,6 +268,9 @@ class Player:
                 self.on_end(last[0], finished)
             except Exception:  # never take the player down over it
                 log.exception("on_end failed")
+
+
+SAVE_EVERY = 15.0  # seconds between saves of where a kid is in a show
 
 
 def played_to_end(pos: float, dur: float, poll_seconds: float = 3.0) -> bool:

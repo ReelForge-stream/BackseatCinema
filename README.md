@@ -42,11 +42,12 @@ Every 2 minutes (and 1 minute after boot) `backseat-sync`:
 It never fills the drive past `min_free_gb`. It uses only Python's standard library, so there's nothing to `pip install`.
 
 The copies are 720p HEVC (8-bit Main), which the Pi 5 decodes in hardware, at about 0.75 GB an hour. Each kid can pick 15 hours (set in ReelForge),
-so two kids need roughly 25 GB of the 512 GB drive.
+so two kids need roughly 25 GB of the 128 GB microSD card (about 110 GB is free for shows: some 140 hours).
 
 ## Install
 
-On the Pi, with 64-bit Raspberry Pi OS (Bookworm or newer, Lite is fine) on the NVMe drive:
+On the Pi, with 64-bit Raspberry Pi OS (Bookworm or newer, Lite is fine) on a 128 GB microSD card (A2/U3, e.g. SanDisk
+Extreme); the system and the shows share it. Setup turns off the swap file and caps the log to spare the card:
 
 1. In ReelForge: **Server settings → API Keys → +**, and name it `Backseat Cinema`.
 2. On the Pi:
@@ -123,8 +124,9 @@ stops, and the show resumes from there later.
 read-only protection, the system can't change at all while it runs; anything written goes to memory and is gone at
 the next start. Shows, settings and Wi-Fi networks added on the screen live on their own drive, which stays writable.
 
-1. Give the shows their own drive. Easiest: boot Raspberry Pi OS from an SD card and keep the NVMe for shows:
-   `sudo ./setup.sh --data-disk /dev/nvme0n1` (**erases that drive**; it asks you to type ERASE). A USB drive works too.
+1. Give the shows their own drive: a USB flash drive or SSD in the free blue USB port (the DVD drive takes the other
+   one, the transmitters the black ones). `sudo ./setup.sh --data-disk /dev/sda` (check the name with `lsblk`;
+   **erases that drive**, and asks you to type ERASE). The SD card then only holds the system, read-only.
 2. `sudo ./setup.sh --read-only`, then `sudo reboot`. Turn it off with `sudo ./setup.sh --writable` and a restart.
 
 With protection on, `sudo backseat-update` turns it off, restarts, updates, turns it back on and restarts again (a few
