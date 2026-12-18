@@ -13,6 +13,7 @@
   POST /api/audio/test {id}   play a chime on one transmitter ("A", "B")
   POST /api/audio/restart     restart the sound system
   POST /api/system/reboot     restart the Pi
+  POST /api/system/power-off  turn the Pi off (the ⏻ next to the lock, held 5 seconds)
   GET  /api/wifi              Wi-Fi: saved networks (home or hotspot), where the car is, phone data used today
   GET  /api/wifi/scan         networks nearby
   POST /api/wifi/add          {ssid, password, kind: home|hotspot}: save and join
@@ -53,7 +54,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import __version__
-from .audio import Audio, reboot
+from .audio import Audio, power_off, reboot
 from .config import Config, load
 from .games import Games, PairError
 from .kids import PALETTE, Kids, Turns
@@ -86,7 +87,7 @@ def episode_name(e: dict) -> str:
     return title
 
 class App:
-    def __init__(self, cfg: Config, player: Player | None = None, dvd=dvd_inserted, audio: Audio | None = None, reboot=reboot, wifi: Wifi | None = None):
+    def __init__(self, cfg: Config, player: Player | None = None, dvd=dvd_inserted, audio: Audio | None = None, reboot=reboot, wifi: Wifi | None = None, power_off=power_off):
         self.cfg = cfg
         self.lib = Library(cfg.media_dir)
         self.settings = Settings(cfg.media_dir / "settings.json")
@@ -105,6 +106,7 @@ class App:
         self.dvd = dvd
         self.audio = audio or Audio(cfg, runtime)
         self.reboot = reboot
+        self.power_off = power_off
         self._sync_thread: threading.Thread | None = None
 
     # ---------- the library, as the picker shows it ----------
@@ -679,6 +681,11 @@ def make_handler(app: App):
                 if path == "/api/system/reboot":
                     app.reboot()
                     return self.send_json({"restarting": True})
+                if path == "/api/system/power-off":
+                    # Stop the show first, so where they were is saved.
+                    app.player.stop()
+                    app.power_off()
+                    return self.send_json({"poweringOff": True})
                 self.send_json({"error": "not found"}, 404)
             except LookupError as e:
                 self.send_json({"error": str(e)}, 404)

@@ -92,6 +92,8 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
   to the family's game site when the car is online. Pair once in Grown-ups → *Car games*. See
   [docs/CAR_GAMES.md](docs/CAR_GAMES.md).
 - **DVD:** put a disc in the USB drive and a *Play the DVD* button appears.
+- **Turning off:** hold the ⏻ next to the 🔒 for 5 seconds. The show stops (where they were is saved), the Pi shuts down
+  cleanly, and the screen says when it's safe to unplug.
 - **Grown-ups:** hold the 🔒 for 3 seconds: headphones, the loudest the headphones can go, *Sync now* and storage.
 - **Headphones** (Grown-ups → *Set up headphones*): each transmitter, plugged in or not, with its two headphones
   (colour stickers: A = Red and Blue, B = Green and Yellow).

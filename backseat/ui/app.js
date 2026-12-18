@@ -402,22 +402,35 @@ main.addEventListener('click', async (ev) => {
   }
 });
 
-// ---------- Grown-ups: hold the lock for 3 seconds ----------
+// ---------- Hold to use: the lock (3 seconds, grown-ups) and the power button (5 seconds) ----------
+// A ring fills while the finger stays down; letting go early does nothing.
+function holdButton(el, ms, done) {
+  let timer;
+  const start = () => {
+    el.classList.add('holding');
+    timer = setTimeout(() => {
+      el.classList.remove('holding');
+      done();
+    }, ms);
+  };
+  const end = () => {
+    el.classList.remove('holding');
+    clearTimeout(timer);
+  };
+  el.addEventListener('pointerdown', start);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => el.addEventListener(t, end));
+}
 const lock = $('#lock');
-let holdTimer;
-const startHold = () => {
-  lock.classList.add('holding');
-  holdTimer = setTimeout(() => {
-    lock.classList.remove('holding');
-    openAdmin();
-  }, 3000);
-};
-const endHold = () => {
-  lock.classList.remove('holding');
-  clearTimeout(holdTimer);
-};
-lock.addEventListener('pointerdown', startHold);
-['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => lock.addEventListener(t, endHold));
+holdButton(lock, 3000, () => openAdmin());
+holdButton($('#power'), 5000, async () => {
+  $('#bye').hidden = false;
+  try {
+    await api('/api/system/power-off', {});
+  } catch (e) {
+    $('#bye').hidden = true;
+    toast(e.message);
+  }
+});
 
 const gb = (n) => `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)} GB`;
 function ago(t) {

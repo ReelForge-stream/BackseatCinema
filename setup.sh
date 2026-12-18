@@ -242,12 +242,13 @@ install -o "$USER_NAME" -g "$USER_NAME" -m 644 "$SRC/config/mpv/scripts/backseat
 rm -rf "$MPV_DIR/scripts/uosc" "$MPV_DIR/script-opts/uosc.conf" "$MPV_DIR/script-opts/osc.conf" "$MPV_DIR/fonts/uosc_icons.otf" "$MPV_DIR/fonts/uosc_textures.ttf"
 sed -i 's/^osc=yes/osc=no/' "$MPV_DIR/mpv.conf"
 
-# ---------- Restart button ----------
-# The headphones screen's "Restart Pi" button: the backseat user may run exactly this one command as root.
+# ---------- Restart and power buttons ----------
+# The headphones screen's "Restart Pi" and the ⏻ next to the lock: the backseat user may run exactly these two
+# commands as root.
 SUDOERS=/etc/sudoers.d/backseat
-printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl reboot\n' "$USER_NAME" > "$SUDOERS.tmp"
+printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff\n' "$USER_NAME" > "$SUDOERS.tmp"
 chmod 440 "$SUDOERS.tmp"
-if visudo -cf "$SUDOERS.tmp" >/dev/null; then mv "$SUDOERS.tmp" "$SUDOERS"; else rm -f "$SUDOERS.tmp"; warn "Couldn't add the Restart Pi permission."; fi
+if visudo -cf "$SUDOERS.tmp" >/dev/null; then mv "$SUDOERS.tmp" "$SUDOERS"; else rm -f "$SUDOERS.tmp"; warn "Couldn't add the Restart Pi and power-off permission."; fi
 
 # ---------- Go easy on the SD card ----------
 # Everything runs from a microSD card, which wears with every write: no swap file (8 GB of memory is plenty)

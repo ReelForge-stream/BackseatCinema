@@ -10,7 +10,7 @@ import urllib.request
 import wave
 from pathlib import Path
 
-from backseat.audio import Audio, chime_wav, reboot
+from backseat.audio import Audio, chime_wav, power_off, reboot
 from backseat.config import Config
 from backseat.web import App, serve
 
@@ -116,6 +116,13 @@ class AudioTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.audio.restart(70)
 
+    def test_power_off_uses_only_the_allowed_sudo_command(self):
+        seen = []
+        power_off(lambda a: seen.append(a) or subprocess.CompletedProcess(a, 0, "", ""))
+        self.assertEqual(seen, [["sudo", "-n", "/usr/bin/systemctl", "poweroff"]])
+        with self.assertRaises(RuntimeError):
+            power_off(lambda a: subprocess.CompletedProcess(a, 1, "", "a password is required"))
+
     def test_reboot_uses_only_the_allowed_sudo_command(self):
         seen = []
         reboot(lambda a: seen.append(a) or subprocess.CompletedProcess(a, 0, "", ""))
@@ -138,7 +145,8 @@ class HeadphoneEndpointTests(unittest.TestCase):
         self.sys = FakeSystem()
         self.reboots = []
         audio = Audio(cfg, media, run=self.sys.run, popen=self.sys.popen, wait_seconds=1)
-        self.app = App(cfg, player=_NoPlayer(), dvd=lambda _d: False, audio=audio, reboot=lambda: self.reboots.append(1))
+        self.offs = []
+        self.app = App(cfg, player=_NoPlayer(), dvd=lambda _d: False, audio=audio, reboot=lambda: self.reboots.append(1), power_off=lambda: self.offs.append(1))
         self.httpd = serve(self.app, 0)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
@@ -175,9 +183,17 @@ class HeadphoneEndpointTests(unittest.TestCase):
         self.assertIn("restarting the Pi", body["error"])
         self.assertEqual(self.call("/api/system/reboot", {})[1], {"restarting": True})
         self.assertEqual(self.reboots, [1])
+        self.assertEqual(self.call("/api/system/power-off", {})[1], {"poweringOff": True})
+        self.assertEqual(self.offs, [1])
+        self.assertEqual(self.app.player.stopped, 1)  # the show stops first, so where they were is saved
 
 
 class _NoPlayer:
+    stopped = 0
+
+    def stop(self):
+        self.stopped += 1
+
     def status(self):
         return {"playing": False, "title": None}
 
