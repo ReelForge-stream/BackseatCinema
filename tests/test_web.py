@@ -34,6 +34,12 @@ class FakePlayer:
     def set_audio_delay(self, ms):
         self.calls.append(("delay", ms))
 
+    def set_show_gain(self, db):
+        self.calls.append(("gain", db))
+
+    def set_dim(self, dim, level):
+        self.calls.append(("dim", dim, level))
+
     def status(self):
         return {"playing": False, "title": None}
 
@@ -216,7 +222,7 @@ class PlayerRuleTests(unittest.TestCase):
         self.assertEqual(p.resume_at("never"), 0)
 
     def test_settings_defaults(self):
-        self.assertEqual(Settings(self.dir / "none.json").get(), {"audioDelayMs": -180, "maxVolume": 70, "turns": True, "phoneData": "auto", "dataLimitGb": 2, "playWhileDownloading": True, "phoneDataOkUntil": 0})
+        self.assertEqual(Settings(self.dir / "none.json").get(), {"audioDelayMs": -180, "maxVolume": 70, "turns": True, "phoneData": "auto", "dataLimitGb": 2, "playWhileDownloading": True, "phoneDataOkUntil": 0, "brightness": 5, "mixShowDb": 0, "mixOutDb": {}})
 
 
 if __name__ == "__main__":

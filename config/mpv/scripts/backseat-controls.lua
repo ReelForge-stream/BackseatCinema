@@ -1,7 +1,8 @@
 -- Backseat Cinema: big touch controls drawn over the show (the "Player controls" mockup).
 --
 -- Tap the show: the buttons come up, and hide again after 5 seconds (they stay while paused).
--- Top: Exit (asks "Stop the show?" first, so a bump can't end it), the show's name, Episodes.
+-- Top: Exit (asks "Stop the show?" first, so a bump can't end it), the show's name, the sun (screen brightness:
+-- each tap is the next of 5 steps), Episodes.
 -- Middle: back 10 s, play/pause, forward 10 s. Bottom: the timeline (tap to jump), volume, next episode.
 -- Leaving (Exit or Episodes, then Stop) quits mpv: the picker underneath is still on the show's episodes,
 -- and the app saves where the kid was.
@@ -23,9 +24,23 @@ local NAVY, PANEL, BAR, TRACK = c("0B0D26"), c("232766"), c("3A3F8F"), c("3A3F8F
 local WHITE, YELLOW, BLUE, RED, GREEN, MUTED, DARK = c("FFFFFF"), c("FFC83D"), c("4CC2FF"), c("FF6B6B"), c("3DDC97"), c("C9CCF2"), c("14163A")
 
 local state = { shown = true, confirm = false, hint = false, hinted = false }
+
+-- Screen brightness. The app passes the step, how dark to draw over the show (only when the screen can't dim
+-- itself: mode "software"), and its address; a tap on the sun asks the app for the next step, and the app answers
+-- with a script-message (backseat-dim <dim> <level>).
+local SOFT_DIM = { 0.6, 0.45, 0.3, 0.15, 0 }
+local bright = {
+  level = tonumber(mp.get_opt("backseat-level") or "") or 5,
+  dim = tonumber(mp.get_opt("backseat-dim") or "") or 0,
+  mode = mp.get_opt("backseat-mode") or "software",
+  api = mp.get_opt("backseat-api"),
+  toast_until = 0,
+}
+local dimmer = mp.create_osd_overlay("ass-events")
 local items = {}
 local buttons = {}
 local overlay = mp.create_osd_overlay("ass-events")
+overlay.z = 10 -- the buttons, over the dark layer
 local hide_timer, hint_timer, tick
 local last_toggle = 0
 
@@ -147,6 +162,43 @@ end
 
 local render -- forward
 
+-- ---------- screen brightness ----------
+local function draw_dim()
+  if bright.dim > 0.01 then
+    local W = width()
+    local a = assdraw.ass_new()
+    a:new_event()
+    a:append(string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a&H%02X&\\p1}m 0 0 l %d 0 l %d %d l 0 %d{\\p0}",
+      math.floor(255 * (1 - math.min(0.9, bright.dim)) + 0.5), W, W, H, H))
+    dimmer.res_x, dimmer.res_y = W, H
+    dimmer.data = a.text
+    dimmer:update()
+  else
+    dimmer:remove()
+  end
+end
+
+local function set_brightness(level)
+  bright.level = level
+  if bright.mode == "software" then bright.dim = SOFT_DIM[level] or 0 end
+  bright.toast_until = mp.get_time() + 2.5
+  draw_dim()
+  if bright.api then
+    mp.command_native_async({
+      name = "subprocess", playback_only = false, capture_stdout = true,
+      args = { "curl", "-s", "-m", "8", "-X", "POST", "-H", "Content-Type: application/json",
+               "-d", string.format('{"level": %d}', level), bright.api .. "/api/display" },
+    }, function() end)
+  end
+end
+
+mp.register_script_message("backseat-dim", function(dim, level)
+  bright.dim = tonumber(dim) or bright.dim
+  bright.level = tonumber(level) or bright.level
+  draw_dim()
+  render()
+end)
+
 local function draw_controls(d, W)
   local now = current()
   local paused = mp.get_property_bool("pause", false)
@@ -167,6 +219,17 @@ local function draw_controls(d, W)
     button(right - 196, 28, 196, 64, function() state.confirm = true; mp.set_property_bool("pause", true) end)
     right = right - 220
   end
+  -- The sun: the next brightness step
+  local sx = right - 32
+  d:circle(sx, 60, 32, PANEL)
+  d:circle(sx, 60, 9, YELLOW)
+  for i = 0, 7 do
+    local a = i * math.pi / 4
+    d:line(sx + math.cos(a) * 15, 60 + math.sin(a) * 15, sx + math.cos(a) * 20, 60 + math.sin(a) * 20, 4, YELLOW)
+  end
+  button(sx - 32, 28, 64, 64, function() set_brightness(bright.level % 5 + 1) end)
+  right = right - 88
+
   local chars = math.max(12, math.floor((right - 236) / 16))
   if now.subtitle ~= "" then
     d:text(236, 44, 4, 32, WHITE, clean(now.title, chars))
@@ -240,6 +303,17 @@ local function draw_controls(d, W)
     d:text(nx + 76, vy - 14, 4, 15, DARK, clean(nxt.top, 30))
     d:text(nx + 76, vy + 12, 4, 22, DARK, clean(nxt.label, 22))
     button(nx, vy - 38, nw, 76, function() mp.commandv("playlist-next", "force") end)
+  end
+
+  -- Just tapped the sun: which step it's on now
+  if mp.get_time() < bright.toast_until then
+    local bw = 360
+    local bx = W / 2 - bw / 2
+    d:rrect(bx, 140, bw, 72, 36, NAVY, 0x1A)
+    d:text(bx + 32, 176, 4, 24, WHITE, "Brightness")
+    for i = 1, 5 do
+      d:circle(bx + 186 + (i - 1) * 32, 176, 11, i <= bright.level and YELLOW or BAR)
+    end
   end
 end
 
@@ -341,6 +415,8 @@ mp.add_forced_key_binding("MBTN_LEFT_DBL", "backseat-tap-double", function() end
 -- Keep the clock and the timeline moving while the buttons show.
 tick = mp.add_periodic_timer(0.5, function() if state.shown then render() end end)
 
+mp.observe_property("osd-dimensions", "native", function() draw_dim() end)
+
 for _, prop in ipairs({ "pause", "volume", "playlist-pos", "osd-dimensions" }) do
   mp.observe_property(prop, "native", function()
     if prop == "pause" and not mp.get_property_bool("pause", false) and state.shown and not state.confirm then touched() end
@@ -356,5 +432,6 @@ mp.register_event("file-loaded", function()
 end)
 
 load_now()
+draw_dim()
 touched()
 render()

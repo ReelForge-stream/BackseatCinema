@@ -1,0 +1,3 @@
+# Backseat Cinema: let the player (in the video group) set a directly-driven screen's backlight (the sun button).
+# HDMI monitors don't show up here; the player talks to those over DDC/CI with ddcutil instead.
+SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp video /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/brightness"

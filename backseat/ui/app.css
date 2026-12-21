@@ -382,3 +382,57 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1.2re
 .g-field b { font-size: 1.5rem; min-height: 1.9rem; }
 .g-field b.code { letter-spacing: 0.25em; font-family: Fredoka, sans-serif; }
 .g-field i { color: var(--line); font-style: normal; }
+
+/* ---------- Screen brightness: the sun button and its panel ---------- */
+.lock.sun svg { stroke: var(--sun); }
+.lock.sun[aria-expanded="true"] { background: var(--sun); box-shadow: 0 0 0 0.35rem rgba(255, 200, 61, 0.3); }
+.lock.sun[aria-expanded="true"] svg { stroke: var(--bg); }
+.dimmer { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 50; transition: opacity 0.25s; }
+.bright-scrim { position: fixed; inset: 0; z-index: 20; background: rgba(11, 13, 38, 0.55); }
+.bright { position: fixed; z-index: 21; top: 7.3rem; width: 38.75rem; padding: 1.75rem; border-radius: 2rem; background: #232766; box-shadow: 0 1.5rem 3.75rem rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; gap: 1.4rem; }
+.bright::before { content: ''; position: absolute; top: -0.75rem; right: var(--tip, 5rem); width: 1.5rem; height: 1.5rem; background: #232766; transform: rotate(45deg); border-radius: 0.25rem; }
+.bright .bhead { display: flex; align-items: center; justify-content: space-between; }
+.bright h2 { font-size: 2rem; }
+.bright .close { background: #2f3480; }
+.bright .levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem; }
+.bright .lvl { height: 8.25rem; border-radius: 1.5rem; border: 0.25rem solid #2a2e6e; background: #1a1d4a; color: #9aa0da; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; font-family: Fredoka, sans-serif; font-size: 1.4rem; }
+.bright .lvl svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.bright .lvl.lit { background: #3a3f8f; border-color: #3a3f8f; color: #ffe69a; }
+.bright .lvl.on { background: var(--sun); border-color: #ffe69a; color: var(--bg); }
+.bright .lvl.on svg circle { fill: var(--bg); }
+.bright .shortcuts { display: flex; gap: 0.75rem; }
+.bright .shortcuts button { flex: 1; height: 4rem; border-radius: 2rem; background: var(--bg); display: flex; align-items: center; justify-content: center; gap: 0.75rem; font-family: Fredoka, sans-serif; font-weight: 600; font-size: 1.4rem; }
+.bright .shortcuts svg { width: 1.6rem; height: 1.6rem; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bright .note { color: var(--ink2); font-size: 1.05rem; text-align: center; }
+
+/* ---------- Sound mixer (Grown-ups) ---------- */
+.mixer .mx { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--strips, 3), minmax(11rem, 15.75rem)) minmax(15rem, 1fr); gap: 1.25rem; }
+.mx-strip { background: var(--card); border-radius: 1.5rem; padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; min-height: 0; }
+.mx-strip.input { background: #232766; }
+.mx-strip .tag { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.08em; color: var(--sun); }
+.mx-strip.input .tag { color: #8fd8ff; }
+.mx-strip h3 { font-size: 1.5rem; line-height: 1.15; }
+.mx-who { display: flex; align-items: center; gap: 0.4rem; color: var(--ink2); font-size: 0.95rem; padding: 0; }
+.mx-dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; flex: none; }
+.mx-read { text-align: center; font-family: Fredoka, sans-serif; font-weight: 700; font-size: 3.25rem; line-height: 1; }
+.mx-read small { font-size: 1.4rem; }
+.mx-steps { display: flex; flex-direction: column; gap: 0.375rem; }
+.mx-step { display: flex; align-items: center; gap: 0.6rem; height: 2rem; padding: 0 0.75rem; border-radius: 0.75rem; border: 0.19rem solid transparent; background: #1a1d4a; color: #9aa0da; font-size: 1rem; font-weight: 800; }
+.mx-step span:first-child { width: 2.9rem; text-align: right; }
+.mx-step i { flex: 1; height: 0.625rem; border-radius: 0.3rem; background: #2a2e6e; }
+.mx-step.lit { color: #e4e6ff; }
+.mx-step.on { border-color: #fff; background: #2f3480; color: #fff; }
+.mx-pm { display: flex; gap: 0.6rem; margin-top: auto; }
+.mx-pm button { flex: 1; height: 3.5rem; border-radius: 1.75rem; background: var(--card2); font-family: Fredoka, sans-serif; font-size: 1.9rem; line-height: 1; }
+.mx-pm button.up { background: var(--sun); color: var(--bg); }
+.mx-test { height: 2.75rem; border-radius: 1.4rem; border: 0.13rem solid var(--line); background: none; display: flex; align-items: center; justify-content: center; gap: 0.5rem; font-size: 1rem; font-weight: 800; }
+.mx-test svg { width: 1.25rem; height: 1.25rem; color: #8fd8ff; }
+.mx-test[disabled] { opacity: 0.45; }
+.mx-lim { height: 2.75rem; border-radius: 1.4rem; background: #18463a; color: #7cf0be; display: flex; align-items: center; justify-content: center; gap: 0.5rem; font-size: 0.95rem; font-weight: 800; }
+.mx-side { background: var(--card); border-radius: 1.5rem; padding: 1.4rem; display: flex; flex-direction: column; gap: 0.9rem; min-height: 0; overflow: auto; }
+.mx-side h3 { font-size: 1.5rem; }
+.mx-tot { display: flex; align-items: center; gap: 0.75rem; height: 2.5rem; padding: 0 1rem; border-radius: 1.25rem; background: var(--card2); font-size: 1.05rem; font-weight: 800; }
+.mx-tot span:nth-child(2) { flex: 1; }
+.mx-note { padding: 0.9rem 1rem; border-radius: 1rem; background: var(--card2); font-size: 1rem; line-height: 1.45; color: #e4e6ff; }
+.mx-warn { padding: 0.9rem 1rem; border-radius: 1rem; background: #3a2440; border: 0.13rem solid #ff8a80; font-size: 1rem; line-height: 1.45; color: #ffd9d4; }
+.mx-side .btn2 { margin-top: auto; justify-content: center; }

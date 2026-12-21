@@ -28,6 +28,15 @@ LETTERS = "ABCDEF"
 RATE = 48000
 
 
+def gain_percent(db: int) -> int:
+    """pactl's volume for a gain: its percent is cubic (100% = 0 dB, 200% = +18 dB), so +30 dB is 316%.
+
+    Above 100%, PipeWire turns the sound up in software. 0 dB is 100%: a newly plugged transmitter starts lower
+    (WirePlumber's default is 40%, about -24 dB), which is part of why the headphones were so quiet.
+    """
+    return round(100 * 10 ** (max(0, db) / 60))
+
+
 def chime_wav(path: Path) -> Path:
     """Three soft two-note chimes over about 3.5 seconds (stereo, 16-bit, 48 kHz). Written once."""
     if path.exists():
@@ -68,6 +77,7 @@ class Audio:
         self.popen = popen or (lambda args: subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         self.wait_seconds = wait_seconds
         self._lock = threading.Lock()
+        self._applied: dict[str, int] = {}  # sink → the volume percent we last set on it
 
     @property
     def combined_sink(self) -> str:
@@ -112,6 +122,34 @@ class Audio:
             "combined": any(s["name"] == self.combined_sink for s in sinks or []),
             "transmitters": transmitters,
         }
+
+    # ---------- the mixer's transmitter boost ----------
+    def apply_gains(self, gains: dict, force: bool = False) -> dict:
+        """Sets each transmitter's volume from the mixer ({"A": 10, …}; a missing letter is 0 dB).
+
+        Only sinks whose volume we haven't set yet (a transmitter just plugged in) unless force, so it's cheap to
+        call every few seconds.
+        """
+        st = self.status()
+        present = set()
+        for t in st["transmitters"]:
+            if not t["found"]:
+                continue
+            sink = t["sink"]
+            present.add(sink)
+            pct = gain_percent(int(gains.get(t["id"], 0) or 0))
+            if force or self._applied.get(sink) != pct:
+                try:
+                    r = self.run(["pactl", "set-sink-volume", sink, f"{pct}%"])
+                    if r.returncode == 0:
+                        self._applied[sink] = pct
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    log.info("couldn't set %s's volume: %s", t["name"], e)
+        # Unplugged: forget it, so plugging it back in sets it again.
+        for sink in list(self._applied):
+            if sink not in present:
+                del self._applied[sink]
+        return st
 
     # ---------- test sound ----------
     def test(self, letter: str) -> dict:
