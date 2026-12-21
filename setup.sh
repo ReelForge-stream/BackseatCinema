@@ -80,7 +80,7 @@ apt-cache show chromium >/dev/null 2>&1 || BROWSER_PKG=chromium-browser
 apt-get install -y -qq \
   python3 wireless-tools network-manager udev unzip curl sudo git rsync \
   mpv cage "$BROWSER_PKG" fonts-noto-color-emoji \
-  pipewire pipewire-pulse wireplumber pulseaudio-utils >/dev/null
+  pipewire pipewire-pulse wireplumber pulseaudio-utils ddcutil >/dev/null
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
   || { echo "Python 3.11 or newer is needed (Raspberry Pi OS Bookworm or later)." >&2; exit 1; }
 PW_VERSION="$(pipewire --version 2>/dev/null | sed -n 's/.*libpipewire \([0-9.]*\).*/\1/p' | head -n 1)"
@@ -104,7 +104,8 @@ if ! id "$USER_NAME" &>/dev/null; then
 else
   usermod --shell /bin/bash "$USER_NAME"  # older installs used nologin; the screen session needs a shell
 fi
-for g in video render input audio cdrom; do
+getent group i2c >/dev/null || groupadd --system i2c  # /dev/i2c-*: HDMI monitor brightness (ddcutil)
+for g in video render input audio cdrom i2c; do
   getent group "$g" >/dev/null && usermod -aG "$g" "$USER_NAME"
 done
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 755 "$MEDIA_ROOT" "$MEDIA_ROOT/media"
@@ -230,6 +231,16 @@ chown -R "$USER_NAME:$USER_NAME" "$HOME_DIR/.config/wireplumber"
 install -m 644 "$SRC/config/udev/50-backseat-usb-audio.rules" /etc/udev/rules.d/50-backseat-usb-audio.rules
 udevadm control --reload-rules
 udevadm trigger --subsystem-match=usb --action=add || true
+
+# ---------- Screen brightness (the sun button) ----------
+# HDMI monitors that take brightness commands (DDC/CI) are reached through /dev/i2c-*: load i2c-dev at boot; the
+# i2c group (above) may use it. A screen with its own backlight (DSI) gets a udev rule. Neither: the picture dims.
+say "Setting up screen brightness"
+echo i2c-dev > /etc/modules-load.d/backseat-brightness.conf
+modprobe i2c-dev 2>/dev/null || true
+install -m 644 "$SRC/config/udev/51-backseat-backlight.rules" /etc/udev/rules.d/51-backseat-backlight.rules
+udevadm control --reload-rules
+udevadm trigger --subsystem-match=backlight --action=add || true
 
 # ---------- The player: mpv with big touch controls ----------
 say "Setting up the player"

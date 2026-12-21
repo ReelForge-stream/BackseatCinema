@@ -38,7 +38,10 @@ class Settings:
 
     DEFAULTS = {"audioDelayMs": -180, "maxVolume": 70, "turns": True,
                 # Phone hotspot: finish downloads (auto / ask / never), a daily limit, and playing shows still coming.
-                "phoneData": "auto", "dataLimitGb": 2, "playWhileDownloading": True, "phoneDataOkUntil": 0}
+                "phoneData": "auto", "dataLimitGb": 2, "playWhileDownloading": True, "phoneDataOkUntil": 0,
+                # Screen brightness step (1–5), and the sound mixer: extra gain in dB (0–30, steps of 5) on the
+                # show's sound (every headphone) and on each transmitter ({"A": 10, "B": 0}).
+                "brightness": 5, "mixShowDb": 0, "mixOutDb": {}}
 
     def __init__(self, path: Path):
         self.path = path
@@ -63,6 +66,12 @@ class Settings:
             out["playWhileDownloading"] = data["playWhileDownloading"]
         if isinstance(data.get("phoneDataOkUntil"), (int, float)):
             out["phoneDataOkUntil"] = float(data["phoneDataOkUntil"])
+        if isinstance(data.get("brightness"), (int, float)) and not isinstance(data.get("brightness"), bool):
+            out["brightness"] = int(max(1, min(5, data["brightness"])))
+        if data.get("mixShowDb") is not None:
+            out["mixShowDb"] = gain_step(data["mixShowDb"])
+        if isinstance(data.get("mixOutDb"), dict):
+            out["mixOutDb"] = {str(k)[:1].upper(): gain_step(v) for k, v in data["mixOutDb"].items() if str(k)[:1].isalpha()}
         return out
 
     def update(self, changes: dict) -> dict:
@@ -100,13 +109,43 @@ class Progress:
             write_json(self.path, data)
 
 
+MAX_GAIN_DB = 30
+GAIN_STEP_DB = 5
+
+
+def gain_step(value) -> int:
+    """A mixer setting: 0 to +30 dB, in steps of 5."""
+    if isinstance(value, bool):
+        return 0
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return 0
+    return int(max(0, min(MAX_GAIN_DB, round(v / GAIN_STEP_DB) * GAIN_STEP_DB)))
+
+
+def show_gain_filter(db: int) -> str:
+    """mpv's audio filter for the mixer's "Show sound": a gain into a limiter, so loud scenes don't crackle.
+
+    ffmpeg's alimiter boosts the input (level_in, up to x64) and holds the peaks under the limit. Its auto-level is
+    off: that would undo the boost. 0 dB: no filter at all.
+    """
+    if db <= 0:
+        return ""
+    return f"lavfi=[alimiter=level_in={10 ** (db / 20):.4f}:limit=0.89:attack=5:release=80:level=0]"
+
+
 def now_path(sock: Path) -> Path:
     """Where the controls read the show name and episode of each file playing (next to the socket, in memory)."""
     return sock.with_name("backseat-now.json")
 
 
-def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock: Path, title: str) -> list[str]:
-    """The mpv command line for a playlist (the first file starts at `start`)."""
+def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock: Path, title: str, opts: dict | None = None) -> list[str]:
+    """The mpv command line for a playlist (the first file starts at `start`).
+
+    opts: more --script-opts for the controls script (brightness: backseat-dim, backseat-level, backseat-api).
+    """
+    script_opts = {"backseat-now": str(now_path(sock)), **{k: str(v) for k, v in (opts or {}).items()}}
     args = [
         "mpv",
         "--fs",
@@ -116,7 +155,7 @@ def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock:
         f"--input-ipc-server={sock}",
         # mpv's log for the last show (in memory, next to the socket): `cat /run/user/*/backseat-mpv.log`.
         f"--log-file={sock.with_name('backseat-mpv.log')}",
-        f"--script-opts=backseat-now={now_path(sock)}",
+        "--script-opts=" + ",".join(f"{k}={v}" for k, v in script_opts.items()),
         f"--hwdec={cfg.hwdec}",
         f"--title={title}",
         "--volume=100",
@@ -130,6 +169,9 @@ def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock:
     ]
     if cfg.audio_device and cfg.audio_device != "auto":
         args.append(f"--audio-device={cfg.audio_device}")
+    gain = show_gain_filter(int(settings.get("mixShowDb") or 0))
+    if gain:
+        args.append(f"--af={gain}")
     if any(str(f).startswith("http") for f in files):
         # Still downloading: our server waits for bytes that haven't come yet, so give it time.
         args += ["--network-timeout=120", "--cache=yes", "--demuxer-readahead-secs=60"]
@@ -141,8 +183,8 @@ def mpv_args(files: list[Path], start: float, settings: dict, cfg: Config, sock:
     return args
 
 
-def dvd_args(settings: dict, cfg: Config, sock: Path) -> list[str]:
-    a = mpv_args([], 0, settings, cfg, sock, "DVD")
+def dvd_args(settings: dict, cfg: Config, sock: Path, opts: dict | None = None) -> list[str]:
+    a = mpv_args([], 0, settings, cfg, sock, "DVD", opts)
     a.remove("--")
     return a + [f"--dvd-device={cfg.dvd_device}", "dvd://"]
 
@@ -188,6 +230,13 @@ class Mpv:
         except OSError:
             pass
 
+    def message(self, *args: str) -> None:
+        """A script-message to the controls script."""
+        try:
+            self._call(["script-message", *[str(a) for a in args]])
+        except OSError:
+            pass
+
 
 class Player:
     """One mpv at a time. `launch` is swappable for tests."""
@@ -205,6 +254,8 @@ class Player:
         self._stopped: set[int] = set()  # mpvs we stopped ourselves (✕, or something else started)
         # on_end(item_id, finished): finished is True when the show played to its end.
         self.on_end = on_end
+        # More --script-opts for the controls (the app sets this: the screen brightness).
+        self.script_opts = lambda: {}
 
     @property
     def playing(self) -> bool:
@@ -220,10 +271,10 @@ class Player:
             write_json(now_path(self.sock), {"items": [{"path": str(f), **n} for f, n in zip(files, names)]})
         except OSError as e:
             log.info("couldn't tell the controls what's playing: %s", e)
-        self._start(mpv_args(files, start, self.settings.get(), self.cfg, self.sock, title), title, track=True)
+        self._start(mpv_args(files, start, self.settings.get(), self.cfg, self.sock, title, self.script_opts()), title, track=True)
 
     def play_dvd(self) -> None:
-        self._start(dvd_args(self.settings.get(), self.cfg, self.sock), "DVD", track=False)
+        self._start(dvd_args(self.settings.get(), self.cfg, self.sock, self.script_opts()), "DVD", track=False)
 
     def stop(self) -> None:
         with self._lock:
@@ -241,6 +292,16 @@ class Player:
     def set_audio_delay(self, ms: int) -> None:
         if self.playing:
             Mpv(self.sock).set("audio-delay", ms / 1000)
+
+    def set_show_gain(self, db: int) -> None:
+        """The mixer's Show sound, on a show that's already playing."""
+        if self.playing:
+            Mpv(self.sock).set("af", show_gain_filter(db))
+
+    def set_dim(self, dim: float, level: int) -> None:
+        """Brightness changed: the controls script darkens the show (or stops darkening it) and shows the step."""
+        if self.playing:
+            Mpv(self.sock).message("backseat-dim", f"{dim:.2f}", str(level))
 
     def _start(self, args: list[str], title: str, track: bool) -> None:
         self.stop()

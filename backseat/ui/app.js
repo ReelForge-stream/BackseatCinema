@@ -40,6 +40,7 @@ function toast(msg) {
 }
 
 async function load() {
+  loadBrightness();
   try {
     lib = await api('/api/library');
     if (seenTurn === null) seenTurn = lib.turn ? lib.turn.seq : 0;
@@ -439,6 +440,81 @@ function powerHold(id, path, title, text) {
 powerHold('#restart', '/api/system/reboot', 'Restarting…', 'Back in about a minute.');
 powerHold('#power', '/api/system/power-off', 'Turning off…', 'Wait until the screen goes dark, then it’s safe to unplug.');
 
+// ---------- Screen brightness: the sun button (kids can use it; no holding) ----------
+// The server dims the screen itself when it can (a backlight, or an HDMI monitor over DDC/CI). When it can't,
+// `dim` says how dark a layer to put over the picture; mpv's controls draw the same layer over a show.
+const SUN = (size) => `<svg viewBox="0 0 24 24" style="width:${size};height:${size}" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>`;
+let bright = { level: 5, mode: 'software', dim: 0 };
+function showDim() {
+  $('#dimmer').style.opacity = bright.dim || 0;
+}
+async function loadBrightness() {
+  try {
+    bright = await api('/api/display');
+    showDim();
+  } catch {
+    /* server restarting */
+  }
+}
+async function setBrightness(level) {
+  bright = { ...bright, level, dim: bright.mode === 'software' ? [0.6, 0.45, 0.3, 0.15, 0][level - 1] : 0 };
+  showDim();
+  try {
+    bright = await api('/api/display', { level });
+    showDim();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+function openBrightness() {
+  const btn = $('#bright');
+  if (document.querySelector('.bright')) return;
+  const scrim = document.createElement('div');
+  scrim.className = 'bright-scrim';
+  const el = document.createElement('div');
+  el.className = 'bright';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Screen brightness');
+  // Under the sun button, its little arrow pointing at it.
+  const r = btn.getBoundingClientRect();
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const right = Math.max(rem, window.innerWidth - r.right - 6 * rem);
+  el.style.right = `${right}px`;
+  el.style.setProperty('--tip', `${window.innerWidth - right - (r.left + r.width / 2) - 0.75 * rem}px`);
+  const close = () => {
+    scrim.remove();
+    el.remove();
+    btn.setAttribute('aria-expanded', 'false');
+  };
+  const draw = () => {
+    const lv = bright.level;
+    el.innerHTML = `
+      <div class="bhead"><h2>Screen brightness</h2><button class="close" data-x="1" aria-label="Close">✕</button></div>
+      <div class="levels">${[1, 2, 3, 4, 5]
+        .map((n) => `<button class="lvl ${n === lv ? 'on' : n < lv ? 'lit' : ''}" data-lv="${n}" aria-pressed="${n === lv}" aria-label="Brightness ${n} of 5">${SUN(1.6 + n * 0.35 + 'rem')}${n}</button>`)
+        .join('')}</div>
+      <div class="shortcuts">
+        <button data-lv="1"><svg viewBox="0 0 24 24" stroke="#a78bfa" aria-hidden="true"><path d="M19 14.5A8 8 0 1 1 9.5 5a6.5 6.5 0 0 0 9.5 9.5z"/></svg>Night drive</button>
+        <button data-lv="5"><svg viewBox="0 0 24 24" stroke="#ffc83d" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Sunny day</button>
+      </div>
+      <div class="note">${bright.mode === 'software' ? 'This screen can only be dimmed, not made brighter. ' : ''}Also in the player: tap the show, then the sun.</div>`;
+  };
+  draw();
+  document.body.append(scrim, el);
+  btn.setAttribute('aria-expanded', 'true');
+  scrim.addEventListener('click', close);
+  el.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    if (b.dataset.x) return close();
+    if (b.dataset.lv) {
+      await setBrightness(Number(b.dataset.lv));
+      draw();
+    }
+  });
+}
+$('#bright').addEventListener('click', () => loadBrightness().then(openBrightness));
+
 const gb = (n) => `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)} GB`;
 function ago(t) {
   const s = Date.now() / 1000 - t;
@@ -501,6 +577,12 @@ async function openAdmin() {
           <div class="row"><button class="btn" data-hp="home">Set up headphones</button><button class="btn2" data-hp="lipsync">Lip-sync check</button></div>
         </div>
         <div class="box">
+          <h3>🎚️ Sound mixer</h3>
+          <div>${mixSummary(s, a.audio)}</div>
+          <div class="muted">Extra gain for quiet shows and quiet headphones, up to +30 dB.</div>
+          <div class="row"><button class="btn" data-mixer="1">Open the mixer</button></div>
+        </div>
+        <div class="box">
           <h3>🔊 Loudest allowed</h3>
           <div class="muted">The most the headphones get, whatever the kids pick on screen.</div>
           <div class="row"><button class="step" data-vol="-5">−</button><span class="val">${s.maxVolume}%</span><button class="step" data-vol="5">+</button></div>
@@ -548,6 +630,7 @@ async function openAdmin() {
     try {
       if (b.dataset.x) return close();
       if (b.dataset.hp) return openHeadphones(b.dataset.hp);
+      if (b.dataset.mixer) return openMixer(refresh);
       if (b.dataset.wifi) return openWifi();
       if (b.dataset.pair) return openPair(refresh);
       if (b.dataset.unpair) {

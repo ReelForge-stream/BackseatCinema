@@ -92,6 +92,10 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
   to the family's game site when the car is online. Pair once in Grown-ups → *Car games*. See
   [docs/CAR_GAMES.md](docs/CAR_GAMES.md).
 - **DVD:** put a disc in the USB drive and a *Play the DVD* button appears.
+- **Screen brightness:** the ☀ next to ↻ (no holding, kids can use it): five steps, plus *Night drive* and *Sunny day*.
+  In a show, tap the show and then the ☀: each tap is the next step. How it dims depends on the screen: one with its
+  own backlight, or an HDMI monitor that takes DDC/CI commands (`sudo ddcutil detect` says), really changes its
+  brightness; any other screen gets a dark layer over the picture, which dims but can't go brighter.
 - **Restarting:** hold the ↻ next to the 🔒 for 5 seconds (the show stops and its spot is saved).
 - **Starting up:** our own boot animation instead of the Raspberry Pi logos (`config/plymouth`; remake the frames with
   `tools/boot-logo/make_boot_logo.py`), handing over straight to the picker.
@@ -107,6 +111,13 @@ app to `/opt/backseat`, sets up the sound and the player, turns off any desktop 
     (PipeWire) and *Restart Pi* buttons where they help.
   - *Lip-sync check*: a circle flashes with a beep; nudge until they land together, then *Save*. Bluetooth headphones lag,
     so sound plays early (180 ms to start). Check it again with a real show.
+- **Sound mixer** (Grown-ups → *Open the mixer*): extra gain for quiet shows and quiet headphones, 0 to +30 dB in
+  5 dB steps.
+  - *Show sound* (input) boosts the show itself for every headphone, through a limiter (ffmpeg's alimiter in mpv) so
+    loud scenes don't crackle.
+  - *Transmitter A, B* (outputs) boost one transmitter's pair: PipeWire turns that sound card up past 100%. 0 dB here
+    is 100%, which is louder than a freshly plugged-in transmitter (WirePlumber starts new ones at 40%).
+  - A side panel adds them up per headphone colour. *Loudest allowed* still caps everything.
 
 ## On the road: Wi-Fi and phone data
 

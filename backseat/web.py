@@ -12,6 +12,9 @@
   GET  /api/audio             headphones: the transmitters, is the all-headphones output there
   POST /api/audio/test {id}   play a chime on one transmitter ("A", "B")
   POST /api/audio/restart     restart the sound system
+  POST /api/audio/mixer {showDb?, outDb?: {A: 10}}  the sound mixer: extra gain, 0–30 dB in steps of 5
+  GET  /api/display           screen brightness: {level 1–5, mode backlight|ddc|software, dim}
+  POST /api/display {level}   set it (the sun button; the player's controls script calls this too)
   POST /api/system/reboot     restart the Pi
   POST /api/system/power-off  turn the Pi off (the ⏻ next to the lock, held 5 seconds)
   GET  /api/wifi              Wi-Fi: saved networks (home or hotspot), where the car is, phone data used today
@@ -55,11 +58,12 @@ from urllib.parse import urlparse
 
 from . import __version__
 from .audio import Audio, power_off, reboot
+from .display import Display, clamp_level
 from .config import Config, load
 from .games import Games, PairError
 from .kids import PALETTE, Kids, Turns
 from .network import DataUsage, Networks, Wifi
-from .player import MIN_RESUME, Player, Progress, Settings, dvd_inserted
+from .player import MIN_RESUME, Player, Progress, Settings, dvd_inserted, gain_step
 from .sync import CHUNK, Busy, ItemBusy, drive_missing, Library, Meter, Server, download, entry_for, norm_id, run_locked
 
 log = logging.getLogger("backseat.web")
@@ -87,7 +91,7 @@ def episode_name(e: dict) -> str:
     return title
 
 class App:
-    def __init__(self, cfg: Config, player: Player | None = None, dvd=dvd_inserted, audio: Audio | None = None, reboot=reboot, wifi: Wifi | None = None, power_off=power_off):
+    def __init__(self, cfg: Config, player: Player | None = None, dvd=dvd_inserted, audio: Audio | None = None, reboot=reboot, wifi: Wifi | None = None, power_off=power_off, display: Display | None = None):
         self.cfg = cfg
         self.lib = Library(cfg.media_dir)
         self.settings = Settings(cfg.media_dir / "settings.json")
@@ -107,6 +111,8 @@ class App:
         self.audio = audio or Audio(cfg, runtime)
         self.reboot = reboot
         self.power_off = power_off
+        self.display = display or Display()
+        self.player.script_opts = self.player_opts
         self._sync_thread: threading.Thread | None = None
 
     # ---------- the library, as the picker shows it ----------
@@ -262,6 +268,61 @@ class App:
                 reachable = False
         self.net = {"where": where, "ssid": ssid, "reachable": reachable}
         return self.net
+
+    # ---------- screen brightness ----------
+    def display_view(self) -> dict:
+        return self.display.view(self.settings.get()["brightness"])
+
+    def set_brightness(self, level) -> dict:
+        level = clamp_level(level)
+        self.settings.update({"brightness": level})
+        v = self.display.apply(level)
+        self.player.set_dim(v["dim"], level)
+        return v
+
+    def player_opts(self) -> dict:
+        """What the controls script needs for the sun button: the step, how dark to draw, where to ask."""
+        v = self.display_view()
+        return {"backseat-level": v["level"], "backseat-dim": f"{v['dim']:.2f}", "backseat-mode": v["mode"],
+                "backseat-api": f"http://127.0.0.1:{self.cfg.web_port}"}
+
+    # ---------- the sound mixer ----------
+    def set_mixer(self, b: dict) -> dict:
+        changes = {}
+        if "showDb" in b:
+            changes["mixShowDb"] = gain_step(b["showDb"])
+        if isinstance(b.get("outDb"), dict):
+            out = dict(self.settings.get()["mixOutDb"])
+            for k, v in b["outDb"].items():
+                k = str(k)[:1].upper()
+                if k.isalpha():
+                    out[k] = gain_step(v)
+            changes["mixOutDb"] = out
+        s = self.settings.update(changes)
+        self.audio.apply_gains(s["mixOutDb"], force=True)
+        self.player.set_show_gain(s["mixShowDb"])
+        return self.audio_status()
+
+    def start_hardware(self, every: float = 10.0) -> None:
+        """At start: find out what the screen can do and set the saved brightness; then keep each transmitter at
+        its mixer volume (a transmitter plugged in later gets it too)."""
+        def screen():
+            try:
+                self.display.detect()
+                self.display.apply(self.settings.get()["brightness"])
+            except Exception as e:
+                log.info("screen brightness: %s", e)
+
+        def sound():
+            while True:
+                try:
+                    self.audio.apply_gains(self.settings.get()["mixOutDb"])
+                except Exception as e:
+                    log.info("transmitter volume: %s", e)
+                time.sleep(every)
+
+        threading.Thread(target=screen, daemon=True).start()
+        threading.Thread(target=sound, daemon=True).start()
 
     def watch_network(self, every: float = 30.0) -> None:
         def loop():
@@ -444,7 +505,9 @@ class App:
         return {**self.audio.status(), "settings": self.settings.get()}
 
     def restart_sound(self) -> dict:
-        return self.audio.restart(self.settings.get()["maxVolume"])
+        r = self.audio.restart(self.settings.get()["maxVolume"])
+        self.audio.apply_gains(self.settings.get()["mixOutDb"], force=True)
+        return r
 
     def sync_now(self) -> bool:
         if self._sync_thread and self._sync_thread.is_alive():
@@ -521,6 +584,8 @@ def make_handler(app: App):
                     return self.send_json(app.admin())
                 if path == "/api/audio":
                     return self.send_json(app.audio_status())
+                if path == "/api/display":
+                    return self.send_json(app.display_view())
                 if path == "/api/games":
                     return self.send_json(app.games_view())
                 if path == "/api/admin/games":
@@ -678,6 +743,10 @@ def make_handler(app: App):
                     return self.send_json(app.audio.test(str(b.get("id", ""))[:2].upper()))
                 if path == "/api/audio/restart":
                     return self.send_json(app.restart_sound())
+                if path == "/api/audio/mixer":
+                    return self.send_json(app.set_mixer(b))
+                if path == "/api/display":
+                    return self.send_json(app.set_brightness(b.get("level")))
                 if path == "/api/system/reboot":
                     app.player.stop()  # where they were is saved
                     app.reboot()
@@ -714,6 +783,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load(args.config) if args.config else load()
     app = App(cfg)
     app.watch_network()
+    app.start_hardware()
     httpd = serve(app, cfg.web_port)
     log.info("show picker on http://127.0.0.1:%d", cfg.web_port)
     try:
