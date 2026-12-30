@@ -90,9 +90,11 @@ class Server:
         with self.open("/ReelForge/Car/Manifest") as r:
             return camel(json.load(r))
 
-    def report(self, name: str, have: list[str], free: int, total: int) -> None:
-        # Field names exactly as ReelForge's CarDeviceReport has them.
-        body = {"Name": name, "HaveItemIds": have, "FreeBytes": free, "TotalBytes": total, "Version": __version__}
+    def report(self, name: str, have: list[str], free: int, total: int, sha256: dict[str, str] | None = None) -> None:
+        # Field names exactly as ReelForge's CarDeviceReport has them. HaveSha256 says which copy of each we have, so
+        # ReelForge can delete its own copy once every player has that exact one.
+        body = {"Name": name, "HaveItemIds": have, "FreeBytes": free, "TotalBytes": total, "Version": __version__,
+                "HaveSha256": sha256 or {}}
         with self.open("/ReelForge/Car/Devices", method="POST", body=body):
             pass
 
@@ -404,7 +406,8 @@ def sync(cfg: Config, server: Server | None = None, ssid: str | None = None, che
     entries = lib.edit(refresh)
     have = [k for k in entries if lib.present(k, entries[k])]
     try:
-        server.report(cfg.player_name, have, lib.free_bytes(), lib.total_bytes())
+        shas = {k: entries[k]["sha256"] for k in have if entries[k].get("sha256")}
+        server.report(cfg.player_name, have, lib.free_bytes(), lib.total_bytes(), shas)
     except (urllib.error.URLError, OSError) as e:
         log.warning("couldn't report to ReelForge: %s", e)
     return result

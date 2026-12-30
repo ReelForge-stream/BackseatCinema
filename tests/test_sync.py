@@ -125,6 +125,8 @@ class SyncTests(unittest.TestCase):
         report = self.fake.reports[-1]
         self.assertEqual(report["Name"], "backseat")
         self.assertEqual(sorted(report["HaveItemIds"]), sorted([a, b]))
+        # Which copy: so ReelForge can delete its own once every player has exactly this one.
+        self.assertEqual(report["HaveSha256"], {i: hashlib.sha256(self.fake.files[i]).hexdigest() for i in (a, b)})
         self.assertIn('Token="secret"', self.fake.token_seen)
 
     def test_downloads_in_the_order_kids_picked_not_by_size(self):
